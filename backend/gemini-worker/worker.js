@@ -22,14 +22,21 @@ export default {
       return reply({
         ok: true,
         service: "creador-ia-360-gemini-proxy",
-        configured: Boolean(env.GEMINI_API_KEY && env.APP_ACCESS_TOKEN)
+        configured: Boolean(env.APP_ACCESS_TOKEN && (env.GEMINI_API_KEY || env.OPENAI_API_KEY)),
+        providers: {
+          gemini: Boolean(env.GEMINI_API_KEY),
+          openai: Boolean(env.OPENAI_API_KEY)
+        }
       });
     }
-    if (url.pathname !== "/api/gemini" || request.method !== "POST") {
+    if (!["/api/gemini", "/api/openai"].includes(url.pathname) || request.method !== "POST") {
       return reply({ error: "Ruta no encontrada." }, 404);
     }
-    if (!env.GEMINI_API_KEY || !env.APP_ACCESS_TOKEN) {
-      return reply({ error: "El backend no tiene configurados sus secretos." }, 503);
+    const isOpenAI = url.pathname === "/api/openai";
+    if (!env.APP_ACCESS_TOKEN || (isOpenAI ? !env.OPENAI_API_KEY : !env.GEMINI_API_KEY)) {
+      return reply({ error: isOpenAI
+        ? "Falta configurar OPENAI_API_KEY y APP_ACCESS_TOKEN en el Worker."
+        : "Falta configurar GEMINI_API_KEY y APP_ACCESS_TOKEN en el Worker." }, 503);
     }
     const auth = request.headers.get("authorization") || "";
     if (auth !== `Bearer ${env.APP_ACCESS_TOKEN}`) {
@@ -57,6 +64,41 @@ export default {
     if (!prompt) return reply({ error: "La solicitud está vacía." }, 400);
     if (prompt.length > MAX_PROMPT_CHARS) {
       return reply({ error: "La solicitud supera el límite permitido." }, 413);
+    }
+
+    if (isOpenAI) {
+      const model = env.OPENAI_MODEL || "gpt-6-luna";
+      const configuredOutputLimit = Number(env.OPENAI_MAX_OUTPUT_TOKENS || 1024);
+      const maxOutputTokens = Number.isFinite(configuredOutputLimit)
+        ? Math.min(2048, Math.max(128, Math.floor(configuredOutputLimit)))
+        : 1024;
+      let upstream;
+      try {
+        upstream = await fetch("https://api.openai.com/v1/responses", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${env.OPENAI_API_KEY}`
+          },
+          body: JSON.stringify({ model, input: prompt, max_output_tokens: maxOutputTokens })
+        });
+      } catch {
+        return reply({ error: "No se pudo conectar con el servicio de OpenAI." }, 502);
+      }
+      const raw = await upstream.text();
+      let data;
+      try { data = JSON.parse(raw); } catch { data = {}; }
+      if (!upstream.ok) {
+        const message = data?.error?.message || `OpenAI respondió HTTP ${upstream.status}.`;
+        return reply({ error: String(message).slice(0, 500) }, upstream.status === 429 ? 429 : 502);
+      }
+      const text = (data?.output || [])
+        .flatMap(item => item?.content || [])
+        .filter(item => item?.type === "output_text" && typeof item.text === "string")
+        .map(item => item.text)
+        .join("\\n").trim();
+      if (!text) return reply({ error: "OpenAI no devolvió texto en la respuesta." }, 502);
+      return reply({ text, model: data.model || model });
     }
 
     const model = env.GEMINI_MODEL || DEFAULT_MODEL;
