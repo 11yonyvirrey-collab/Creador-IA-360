@@ -29,9 +29,9 @@ internal object EngineRouter {
         val providers = when (selected) {
             AiEngine.GEMINI -> listOf("gemini")
             AiEngine.OPENAI -> listOf("openai")
-            else -> listOf("gemini")
+            else -> listOf("gemini", "openai")
         }
-        val attempts = 1
+        val attempts = providers.size
         repeat(attempts) { index ->
             try {
                 val provider = providers[index.coerceAtMost(providers.lastIndex)]
