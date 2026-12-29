@@ -553,7 +553,7 @@ private fun AiTeamScreen(context: Context) {
     var answer by remember { mutableStateOf("") }
     val history = remember { mutableStateListOf<AiConversationTurn>().apply { addAll(readAiHistory(context)) } }
     var useMemory by remember { mutableStateOf(prefs.getBoolean("ai_use_memory", true)) }
-    var status by remember { mutableStateOf("Elige Automático, Gemini, ChatGPT (API) o Local. Automático prueba Gemini y después OpenAI si el proveedor está configurado.") }
+    var status by remember { mutableStateOf("Elige Automático, Gemini, ChatGPT (API) o Local. Automático usa Gemini y recurre a ayuda local si falla.") }
     var loading by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
     var engineMenu by remember { mutableStateOf(false) }
@@ -604,7 +604,7 @@ private fun AiTeamScreen(context: Context) {
                     }
                 }
             }
-            Text("Automático: prueba Gemini y después OpenAI; si ambos fallan, usa plantillas locales. Los motores directos requieren clave en el backend. Local: sin Internet.", fontSize = 12.sp, color = Color.Gray)
+            Text("Automático: intenta Gemini; si falla, usa plantillas locales. OpenAI requiere una ruta de backend compatible adicional y puede generar costos. Local: sin Internet.", fontSize = 12.sp, color = Color.Gray)
             Text("Dirección HTTPS del backend IA", fontWeight = FontWeight.SemiBold)
             OutlinedTextField(value = backendUrl, onValueChange = {
                 backendUrl = it
@@ -684,8 +684,8 @@ private fun AiTeamScreen(context: Context) {
             Text("Estado real de las integraciones", fontWeight = FontWeight.Bold)
             Text("• Gemini: requiere backend HTTPS y GEMINI_API_KEY configurada en el servidor.", fontSize = 13.sp)
             Text("• Local: plantillas y reglas sencillas; no es un modelo generativo.", fontSize = 13.sp)
-            Text("• ChatGPT/OpenAI: adaptador API preparado; requiere backend HTTPS y OPENAI_API_KEY. El uso de API puede tener costo.", fontSize = 13.sp)
-            Text("• Automático prueba Gemini y OpenAI en ese orden; solo usa el proveedor que tenga clave configurada.", fontSize = 13.sp)
+            Text("• ChatGPT/OpenAI: opción reservada para un backend compatible adicional; no está habilitada en el Worker Gemini incluido. El uso de API puede tener costo.", fontSize = 13.sp)
+            Text("• Automático utiliza Gemini; si no responde, cambia a ayuda local básica.", fontSize = 13.sp)
             Text("No se activan servicios de pago ni se publican contenidos automáticamente.", color = Color(0xFF8A4B00), fontSize = 12.sp)
         }
     }
