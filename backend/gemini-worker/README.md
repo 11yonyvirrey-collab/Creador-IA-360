@@ -5,7 +5,8 @@ Este directorio contiene un proxy mínimo para Cloudflare Workers. La app Androi
 ## Requisitos
 
 - Cuenta de Cloudflare Workers.
-- Clave de Gemini API de Google AI Studio.
+- Clave de Gemini API de Google AI Studio (opcional si solo se usará OpenAI).
+- Clave de OpenAI API (opcional si solo se usará Gemini).
 - Un token privado de acceso para la app.
 - Revisa los límites, disponibilidad por cuenta y condiciones de la cuota gratuita de Gemini antes de usarlo. No se garantiza disponibilidad ni costo cero.
 
@@ -17,6 +18,9 @@ En los ajustes del Worker configura:
 - `APP_ACCESS_TOKEN`: token aleatorio largo, como **Secret**.
 - `GEMINI_MODEL`: opcional; por defecto `gemini-3.8-flash`. Usa un identificador vigente y habilitado para tu proyecto.
 - `GEMINI_MAX_OUTPUT_TOKENS`: opcional; límite de salida entre 128 y 2048, por defecto 1024.
+- `OPENAI_API_KEY`: opcional; clave de OpenAI API como **Secret**.
+- `OPENAI_MODEL`: opcional; modelo de Responses API, por defecto `gpt-6-luna`.
+- `OPENAI_MAX_OUTPUT_TOKENS`: opcional; límite de salida entre 128 y 2048, por defecto 1024.
 
 No guardes claves en el código, en el repositorio, ni en capturas. Nunca pegues secretos en el chat.
 
@@ -26,7 +30,8 @@ No guardes claves en el código, en el repositorio, ni en capturas. Nunca pegues
 2. Copia el contenido de `worker.js` al editor del Worker.
 3. Añade los secretos anteriores en Settings → Variables and Secrets.
 4. Despliega y copia la URL HTTPS del Worker.
-5. La ruta de salud es `/health`; la generación es `/api/gemini`.
+5. La ruta de salud es `/health`; las rutas de generación son `/api/gemini` y `/api/openai`.
+6. Para habilitar OpenAI, agrega `OPENAI_API_KEY` como secreto en el Worker.
 6. En Creador IA 360 → Equipo IA, introduce la URL HTTPS y el mismo `APP_ACCESS_TOKEN`.
 
 
@@ -37,7 +42,8 @@ Desde la raíz del repositorio, ejecuta:
 1. `npx wrangler login`
 2. `npx wrangler secret put GEMINI_API_KEY --config backend/gemini-worker/wrangler.toml`
 3. `npx wrangler secret put APP_ACCESS_TOKEN --config backend/gemini-worker/wrangler.toml`
-4. `npx wrangler deploy --config backend/gemini-worker/wrangler.toml`
+4. Opcional: `npx wrangler secret put OPENAI_API_KEY --config backend/gemini-worker/wrangler.toml`
+5. `npx wrangler deploy --config backend/gemini-worker/wrangler.toml`
 
 Wrangler solicitará los valores de los secretos en la terminal. Pégalos solo allí, nunca en GitHub ni en este chat. La configuración `wrangler.toml` ya define el nombre del Worker y el archivo principal. Después del despliegue, copia la URL HTTPS generada y configúrala en Creador IA 360 → Equipo IA.
 
@@ -53,6 +59,6 @@ Wrangler solicitará los valores de los secretos en la terminal. Pégalos solo a
 
 ## Compatibilidad actual
 
-El cliente Android espera `GET /health` y `POST /api/gemini` con una respuesta JSON `{ "text": "..." }`. El estado de salud confirma la configuración básica del Worker, no que Gemini haya aceptado una solicitud. No marques Gemini como conectado hasta completar el despliegue y comprobar una consulta real.
+El cliente Android espera `GET /health` y `POST /api/gemini` o `POST /api/openai`, con una respuesta JSON `{ "text": "..." }`. El estado de salud confirma la configuración básica del Worker, no que Gemini haya aceptado una solicitud. No marques Gemini como conectado hasta completar el despliegue y comprobar una consulta real.
 
-La selección Automático de la app también contempla OpenAI; este Worker implementa únicamente la ruta Gemini. Para usar OpenAI se necesita una ruta de backend independiente y una clave OpenAI configurada como secreto, lo que puede generar costos.
+La selección Automático intenta Gemini, después OpenAI y finalmente la ayuda local. OpenAI utiliza la Responses API oficial y requiere `OPENAI_API_KEY` como secreto. Gemini y OpenAI son servicios de API independientes y pueden generar costos; no se activa ni se consume saldo sin que el usuario configure esas claves.
