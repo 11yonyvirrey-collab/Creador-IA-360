@@ -14,7 +14,7 @@ internal data class EngineResult(
 )
 
 internal object EngineRouter {
-    suspend fun answer(selected: AiEngine, backendUrl: String, prompt: String): EngineResult {
+    suspend fun answer(selected: AiEngine, backendUrl: String, prompt: String, accessToken: String = ""): EngineResult {
         require(prompt.isNotBlank()) { "Escribe una consulta." }
         val cleanPrompt = prompt.trim().take(12_000)
         if (selected == AiEngine.LOCAL) return EngineResult(
@@ -36,7 +36,7 @@ internal object EngineRouter {
             try {
                 val provider = providers[index.coerceAtMost(providers.lastIndex)]
                 val engine = if (provider == "openai") AiEngine.OPENAI else AiEngine.GEMINI
-                return EngineResult(GeminiBackendClient.ask(backendUrl, cleanPrompt, provider), engine, attempts = index + 1)
+                return EngineResult(GeminiBackendClient.ask(backendUrl, cleanPrompt, provider, accessToken), engine, attempts = index + 1)
             } catch (error: Exception) {
                 lastError = error
                 if (selected != AiEngine.AUTO) throw error
