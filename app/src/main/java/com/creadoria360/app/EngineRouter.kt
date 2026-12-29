@@ -29,9 +29,9 @@ internal object EngineRouter {
         val providers = when (selected) {
             AiEngine.GEMINI -> listOf("gemini")
             AiEngine.OPENAI -> listOf("openai")
-            else -> listOf("gemini", "openai")
+            else -> listOf("gemini")
         }
-        val attempts = if (selected == AiEngine.AUTO) 2 else 1
+        val attempts = 1
         repeat(attempts) { index ->
             try {
                 val provider = providers[index.coerceAtMost(providers.lastIndex)]
@@ -44,7 +44,7 @@ internal object EngineRouter {
             }
         }
         return EngineResult(localAssist(cleanPrompt), AiEngine.LOCAL, true,
-            "Gemini y OpenAI no respondieron después de $attempts intento(s) (${lastError?.message ?: "error de conexión"}). Se utilizó la ayuda local.", attempts = attempts)
+            "Gemini no respondió (${lastError?.message ?: "error de conexión"}). Se utilizó la ayuda local.", attempts = attempts)
     }
 
     private fun localAssist(prompt: String): String {
