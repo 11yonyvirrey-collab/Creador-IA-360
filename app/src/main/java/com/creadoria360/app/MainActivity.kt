@@ -357,6 +357,11 @@ private fun CineStudioScreen() {
     var characters by remember { mutableStateOf(prefs.getString("cine_characters", "Personajes originales con apariencia, voz y personalidad constantes.") ?: "") }
     var result by remember { mutableStateOf(prefs.getString("cine_outline", "") ?: "") }
     var ideas by remember { mutableStateOf(prefs.getString("cine_ideas", "") ?: "") }
+    val backendUrl = prefs.getString("gemini_backend_url", "") ?: ""
+    val backendToken = prefs.getString("gemini_backend_token", "") ?: ""
+    var generatingWithAi by remember { mutableStateOf(false) }
+    var aiStatus by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
     fun persist() {
         prefs.edit().putString("cine_title", title).putString("cine_format", format)
             .putString("cine_genre", genre).putString("cine_episodes", episodes)
@@ -364,6 +369,53 @@ private fun CineStudioScreen() {
             .putString("cine_outline", result).putString("cine_ideas", ideas).apply()
     }
     ModuleHeader("🎬 Cine IA Studio", "Crea películas, miniseries y universos de historias. Conserva personajes y continuidad entre episodios.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Desarrollo con Gemini", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Genera una propuesta narrativa completa usando el backend configurado en Equipo IA. No publica ni contrata servicios.", fontSize = 12.sp, color = Color.Gray)
+            Button(
+                enabled = !generatingWithAi && backendUrl.startsWith("https://"),
+                onClick = {
+                    generatingWithAi = true
+                    aiStatus = "Gemini está desarrollando la producción…"
+                    scope.launch {
+                        try {
+                            val brief = buildString {
+                                append("Desarrolla esta producción audiovisual con detalle profesional. ")
+                                append("Entrega título, logline, sinopsis, tono, personajes con objetivos y conflictos, ")
+                                append("arco narrativo y una estructura detallada por episodios o actos. ")
+                                append("Incluye escenas clave, diálogos de muestra y un gancho final. ")
+                                append("Mantén exactamente los nombres y rasgos indicados; no inventes que se generaron videos, voces o imágenes.\n\n")
+                                append("TÍTULO: $title\nFORMATO: $format\nGÉNERO: $genre\nEXTENSIÓN: $episodes\n")
+                                append("SINOPSIS/IDEA: $premise\nPERSONAJES Y CONTINUIDAD: $characters")
+                            }
+                            val generated = AiOrchestrator.execute(
+                                AiEngine.GEMINI,
+                                backendUrl,
+                                AiTask.SERIES,
+                                brief,
+                                accessToken = backendToken
+                            )
+                            result = generated.result.text
+                            aiStatus = "Desarrollo generado con ${generated.result.engine.label}."
+                            persist()
+                        } catch (error: Exception) {
+                            aiStatus = error.message ?: "No se pudo generar la producción con Gemini."
+                        } finally {
+                            generatingWithAi = false
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (generatingWithAi) "Desarrollando producción…" else "✨ Desarrollar producción con Gemini") }
+            if (!backendUrl.startsWith("https://")) {
+                Text("Primero configura la dirección HTTPS y el token del backend en Equipo IA.", color = Color(0xFF8A4B00), fontSize = 12.sp)
+            }
+            if (aiStatus.isNotBlank()) {
+                Text(aiStatus, color = if (aiStatus.startsWith("Desarrollo generado")) Purple else Color(0xFF8A4B00), fontSize = 12.sp)
+            }
+        }
+    }
     Card(shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Nueva producción", fontWeight = FontWeight.Bold, fontSize = 18.sp)
