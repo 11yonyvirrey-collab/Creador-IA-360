@@ -983,3 +983,121 @@ private fun SettingSwitch(title: String, checked: Boolean, onChange: (Boolean) -
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }
+
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProductionManagerScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    var title by remember { mutableStateOf(prefs.getString("manager_title", "Mi nueva producción") ?: "Mi nueva producción") }
+    var idea by remember { mutableStateOf(prefs.getString("manager_idea", "") ?: "") }
+    var format by remember { mutableStateOf(prefs.getString("manager_format", "Miniserie") ?: "Miniserie") }
+    var genre by remember { mutableStateOf(prefs.getString("manager_genre", "Comedia, acción y drama") ?: "Comedia, acción y drama") }
+    var length by remember { mutableStateOf(prefs.getString("manager_length", "3 episodios") ?: "3 episodios") }
+    var packageText by remember { mutableStateOf(prefs.getString("manager_package", "") ?: "") }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("La gerencia IA organizará el proyecto y guardará el expediente en este teléfono.") }
+    var formatMenu by remember { mutableStateOf(false) }
+    var lengthMenu by remember { mutableStateOf(false) }
+    val backendUrl = prefs.getString("gemini_backend_url", "") ?: ""
+    val backendToken = prefs.getString("gemini_backend_token", "") ?: ""
+    val engine = AiEngine.values().firstOrNull { it.name == (prefs.getString("ai_engine", "AUTO") ?: "AUTO") } ?: AiEngine.AUTO
+    val scope = rememberCoroutineScope()
+    fun persist() {
+        prefs.edit().putString("manager_title", title).putString("manager_idea", idea)
+            .putString("manager_format", format).putString("manager_genre", genre)
+            .putString("manager_length", length).putString("manager_package", packageText).apply()
+    }
+    ModuleHeader("🧠 Gerencia IA 360", "Directora creativa y productora ejecutiva para desarrollar tu proyecto desde cero.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(title, { title = it; persist() }, modifier = Modifier.fillMaxWidth(), label = { Text("Nombre del proyecto") }, singleLine = true)
+            OutlinedTextField(idea, { idea = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 4,
+                label = { Text("Cuéntale tu idea a la IA") }, placeholder = { Text("Historia, personajes, lugares y lo que quieres producir…") })
+            ExposedDropdownMenuBox(expanded = formatMenu, onExpandedChange = { formatMenu = !formatMenu }) {
+                OutlinedTextField(format, {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(),
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(formatMenu) })
+                ExposedDropdownMenu(expanded = formatMenu, onDismissRequest = { formatMenu = false }) {
+                    listOf("Miniserie", "Película", "Cortometraje", "Video para redes", "Documental").forEach {
+                        DropdownMenuItem(text = { Text(it) }, onClick = { format = it; formatMenu = false; persist() })
+                    }
+                }
+            }
+            OutlinedTextField(genre, { genre = it; persist() }, modifier = Modifier.fillMaxWidth(), label = { Text("Género y tono") })
+            ExposedDropdownMenuBox(expanded = lengthMenu, onExpandedChange = { lengthMenu = !lengthMenu }) {
+                OutlinedTextField(length, {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(),
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(lengthMenu) })
+                ExposedDropdownMenu(expanded = lengthMenu, onDismissRequest = { lengthMenu = false }) {
+                    listOf("3 episodios", "6 episodios", "8 episodios", "10 episodios", "90 minutos", "120 minutos").forEach {
+                        DropdownMenuItem(text = { Text(it) }, onClick = { length = it; lengthMenu = false; persist() })
+                    }
+                }
+            }
+            Button(enabled = !busy && idea.isNotBlank() && backendUrl.startsWith("https://") && backendToken.isNotBlank(), onClick = {
+                busy = true
+                status = "Gerencia IA está desarrollando el expediente maestro…"
+                scope.launch {
+                    try {
+                        val brief = """
+Eres GERENCIA IA 360: showrunner, guionista, directora creativa, productora ejecutiva y supervisora de continuidad.
+Crea un expediente maestro completo, coherente y utilizable. No respondas con consejos genéricos.
+PROYECTO: $title
+FORMATO: $format
+GÉNERO Y TONO: $genre
+EXTENSIÓN: $length
+IDEA ORIGINAL:
+$idea
+
+Entrega en español:
+1. Identidad, logline, premisa, público y propuesta diferencial.
+2. Sinopsis corta y completa.
+3. Biblia del universo: época, lugares, reglas, atmósfera y continuidad.
+4. Biblia de personajes: protagonistas, secundarios y antagonistas; apariencia, vestuario, personalidad, voz, pasado, objetivos, conflictos, evolución y relaciones.
+5. Estructura completa de episodios o actos con títulos, conflictos, giros y cierres.
+6. Guion de producción: escenas numeradas, interior/exterior, localización, momento del día, acción, diálogo y transición.
+7. Dirección visual: estilo, iluminación, cámara, encuadres y continuidad.
+8. Prompts visuales individuales para personajes, escenarios, póster y storyboard, repitiendo rasgos de continuidad.
+9. Plan de producción: elenco, locaciones, utilería, vestuario, sonido y desglose de escenas.
+10. Plan de audio: voces, narración, ambientes, música sugerida y efectos.
+11. Control de calidad: contradicciones a evitar y lista de revisión.
+12. Tareas priorizadas y entregables pendientes.
+Respeta exactamente los nombres aportados. Si faltan datos, toma decisiones creativas y márcalas como propuesta. No afirmes que generaste imágenes, voces o videos si solo preparaste prompts.
+                        """.trimIndent()
+                        val result = AiOrchestrator.execute(engine, backendUrl, AiTask.PRODUCTION, brief, accessToken = backendToken)
+                        packageText = result.result.text
+                        status = "Expediente creado con ${result.result.engine.label}. Revísalo y guarda los cambios."
+                        persist()
+                    } catch (error: Exception) {
+                        status = error.message ?: "No se pudo crear el expediente. Revisa el backend y sus claves."
+                    } finally { busy = false }
+                }
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (busy) "Gerencia IA trabajando…" else "✨ Crear proyecto completo con IA")
+            }
+            if (!backendUrl.startsWith("https://") || backendToken.isBlank()) {
+                Text("Configura el backend HTTPS y el token en Equipo IA para activar la generación.", color = Color(0xFF8A4B00), fontSize = 12.sp)
+            }
+            Text(status, color = Purple, fontSize = 12.sp)
+        }
+    }
+    if (packageText.isNotBlank()) {
+        Card(shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Expediente maestro", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text(packageText, fontSize = 13.sp, lineHeight = 19.sp)
+                OutlinedButton(onClick = {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "Expediente - $title")
+                        putExtra(Intent.EXTRA_TEXT, packageText)
+                    }
+                    context.startActivity(Intent.createChooser(send, "Compartir expediente"))
+                }, modifier = Modifier.fillMaxWidth()) { Text("Compartir expediente") }
+                OutlinedButton(onClick = { persist(); status = "Expediente guardado en este dispositivo." }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Guardar expediente")
+                }
+            }
+        }
+    }
+}

@@ -2,6 +2,7 @@ const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache
 const MAX_BODY_BYTES = 32_000;
 const MAX_PROMPT_CHARS = 12_000;
 const DEFAULT_MODEL = "gemini-3.8-flash";
+const DEFAULT_IMAGE_MODEL = "gemini-nano-banana-3";
 
 function reply(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
@@ -29,10 +30,11 @@ export default {
         }
       });
     }
-    if (!["/api/gemini", "/api/openai"].includes(url.pathname) || request.method !== "POST") {
+    if (!["/api/gemini", "/api/openai", "/api/image"].includes(url.pathname) || request.method !== "POST") {
       return reply({ error: "Ruta no encontrada." }, 404);
     }
     const isOpenAI = url.pathname === "/api/openai";
+    const isImage = url.pathname === "/api/image";
     if (!env.APP_ACCESS_TOKEN || (isOpenAI ? !env.OPENAI_API_KEY : !env.GEMINI_API_KEY)) {
       return reply({ error: isOpenAI
         ? "Falta configurar OPENAI_API_KEY y APP_ACCESS_TOKEN en el Worker."
@@ -64,6 +66,43 @@ export default {
     if (!prompt) return reply({ error: "La solicitud está vacía." }, 400);
     if (prompt.length > MAX_PROMPT_CHARS) {
       return reply({ error: "La solicitud supera el límite permitido." }, 413);
+    }
+
+    if (isImage) {
+      const model = env.GEMINI_IMAGE_MODEL || DEFAULT_IMAGE_MODEL;
+      let upstream;
+      try {
+        upstream = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-goog-api-key": env.GEMINI_API_KEY,
+            "Api-Revision": "2026-05-20"
+          },
+          body: JSON.stringify({
+            model,
+            input: prompt,
+            response_format: {
+              type: "image",
+              mime_type: "image/png",
+              image_size: "1K",
+              aspect_ratio: ["1:1", "16:9", "9:16"].includes(payload.aspectRatio) ? payload.aspectRatio : "1:1"
+            }
+          })
+        });
+      } catch {
+        return reply({ error: "No se pudo conectar con el generador de imágenes Gemini." }, 502);
+      }
+      const raw = await upstream.text();
+      let data;
+      try { data = JSON.parse(raw); } catch { data = {}; }
+      if (!upstream.ok) {
+        const message = data?.error?.message || data?.message || `Gemini Image respondió HTTP ${upstream.status}.`;
+        return reply({ error: String(message).slice(0, 500) }, upstream.status === 429 ? 429 : 502);
+      }
+      const image = data?.output_image;
+      if (!image?.data) return reply({ error: "Gemini no devolvió datos de imagen." }, 502);
+      return reply({ imageBase64: image.data, mimeType: image.mime_type || "image/png", model: data.model || model });
     }
 
     if (isOpenAI) {
