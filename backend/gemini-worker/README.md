@@ -29,6 +29,18 @@ No guardes claves en el código, en el repositorio, ni en capturas. Nunca pegues
 5. La ruta de salud es `/health`; la generación es `/api/gemini`.
 6. En Creador IA 360 → Equipo IA, introduce la URL HTTPS y el mismo `APP_ACCESS_TOKEN`.
 
+
+### Despliegue desde una computadora con Node.js
+
+Desde la raíz del repositorio, ejecuta:
+
+1. `npx wrangler login`
+2. `npx wrangler secret put GEMINI_API_KEY --config backend/gemini-worker/wrangler.toml`
+3. `npx wrangler secret put APP_ACCESS_TOKEN --config backend/gemini-worker/wrangler.toml`
+4. `npx wrangler deploy --config backend/gemini-worker/wrangler.toml`
+
+Wrangler solicitará los valores de los secretos en la terminal. Pégalos solo allí, nunca en GitHub ni en este chat. La configuración `wrangler.toml` ya define el nombre del Worker y el archivo principal. Después del despliegue, copia la URL HTTPS generada y configúrala en Creador IA 360 → Equipo IA.
+
 ## Seguridad y límites
 
 - La generación exige `Authorization: Bearer APP_ACCESS_TOKEN`.
