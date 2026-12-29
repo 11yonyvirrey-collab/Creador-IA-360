@@ -544,6 +544,7 @@ private fun PublishScreen(context: Context) {
 private fun AiTeamScreen(context: Context) {
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     var backendUrl by remember { mutableStateOf(prefs.getString("gemini_backend_url", "") ?: "") }
+    var backendToken by remember { mutableStateOf(prefs.getString("gemini_backend_token", "") ?: "") }
     var engineName by remember { mutableStateOf(prefs.getString("ai_engine", "AUTO") ?: "AUTO") }
     val engine = AiEngine.values().firstOrNull { it.name == engineName } ?: AiEngine.AUTO
     var task by remember { mutableStateOf(AiTask.GENERAL) }
@@ -611,11 +612,17 @@ private fun AiTeamScreen(context: Context) {
             }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                 placeholder = { Text("https://tu-servidor.example.com") },
                 supportingText = { Text("No pegues aquí claves API. Las claves de Gemini y OpenAI permanecen en el servidor.") })
+            OutlinedTextField(value = backendToken, onValueChange = {
+                backendToken = it.trim()
+                prefs.edit().putString("gemini_backend_token", backendToken).apply()
+            }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("Token privado del backend") },
+                supportingText = { Text("Se guarda en las preferencias privadas de este teléfono. No es la clave de Gemini.") })
             OutlinedButton(enabled = !checking && backendUrl.startsWith("https://"), onClick = {
                 checking = true
                 status = "Comprobando servidor…"
                 scope.launch {
-                    try { status = GeminiBackendClient.checkHealth(backendUrl) }
+                    try { status = GeminiBackendClient.checkHealth(backendUrl, backendToken) }
                     catch (error: Exception) { status = error.message ?: "No se pudo comprobar el servidor." }
                     finally { checking = false }
                 }
@@ -630,7 +637,7 @@ private fun AiTeamScreen(context: Context) {
                         val contextText = if (useMemory) history.takeLast(4).joinToString("\n\n") { turn ->
                             "USUARIO (${turn.task}): ${turn.question.take(500)}\nASISTENTE (${turn.engine}): ${turn.answer.take(900)}"
                         } else ""
-                        val orchestrated = AiOrchestrator.execute(engine, backendUrl, task, request, contextText)
+                        val orchestrated = AiOrchestrator.execute(engine, backendUrl, task, request, contextText, backendToken)
                         val result = orchestrated.result
                         answer = result.text
                         if (useMemory) {
