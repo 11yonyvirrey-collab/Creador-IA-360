@@ -443,6 +443,14 @@ private fun ModuleHeader(title: String, description: String) {
     }
 }
 
+private fun openRadarSource(context: Context, url: String) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    } catch (_: Exception) {
+        Toast.makeText(context, "No se pudo abrir el navegador.", Toast.LENGTH_SHORT).show()
+    }
+}
+
 @Composable
 private fun RadarScreen() {
     val context = LocalContext.current
@@ -482,6 +490,16 @@ private fun RadarScreen() {
             Text("• Tendencias y Creative Center de TikTok", fontSize = 13.sp)
             Text("• Fuentes públicas y métricas autorizadas de Meta", fontSize = 13.sp)
             Text("• Temas y publicaciones públicas de X", fontSize = 13.sp)
+            Text("Consulta manualmente fuentes públicas. Estos accesos abren sus sitios oficiales; todavía no descargan ni analizan tendencias dentro de la app.", fontSize = 12.sp, color = Color.Gray)
+            OutlinedButton(onClick = { openRadarSource(context, "https://trends.google.com/trends/trendingsearches/daily?geo=MX") }, modifier = Modifier.fillMaxWidth()) {
+                Text("Abrir tendencias de Google · México")
+            }
+            OutlinedButton(onClick = { openRadarSource(context, "https://www.youtube.com/feed/trending") }, modifier = Modifier.fillMaxWidth()) {
+                Text("Explorar tendencias de YouTube")
+            }
+            OutlinedButton(onClick = { openRadarSource(context, "https://ads.tiktok.com/business/creativecenter/inspiration/popular/hashtag/pc/en") }, modifier = Modifier.fillMaxWidth()) {
+                Text("Abrir TikTok Creative Center")
+            }
             Text("El radar no inventará tendencias ni mostrará datos en vivo hasta completar esas conexiones.", color = Color(0xFF8A4B00), fontSize = 12.sp)
         }
     }
