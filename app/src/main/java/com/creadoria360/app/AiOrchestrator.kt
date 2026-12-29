@@ -8,7 +8,9 @@ internal enum class AiTask(val title: String, val instruction: String) {
     SOCIAL("Contenido para redes", "Crea piezas adaptadas a redes: gancho inicial, guion breve, título, descripción, llamada a la acción, hashtags y variantes por plataforma. No afirmes que publicaste."),
     TREND("Análisis de tendencias", "Analiza la oportunidad descrita, audiencia, formato, diferenciación y riesgos. Si no hay datos actuales, dilo y no inventes tendencias en vivo."),
     APP("Ingeniería de la app", "Actúa como arquitecto Android y backend. Propón cambios pequeños, seguros, verificables y compatibles con Kotlin/Compose. No afirmes pruebas que no se realizaron."),
-    DIAGNOSIS("Diagnóstico y reparación", "Investiga el fallo con hipótesis ordenadas, comprobaciones no destructivas y pasos de reparación. Protege datos y respaldos.")
+    DIAGNOSIS("Diagnóstico y reparación", "Investiga el fallo con hipótesis ordenadas, comprobaciones no destructivas y pasos de reparación. Protege datos y respaldos."),
+    CHARACTER("Creación de personajes", "Diseña fichas originales para personajes audiovisuales. Mantén identidad, apariencia, vestuario, personalidad, voz, motivaciones, relaciones y continuidad. Incluye un prompt visual reutilizable, sin afirmar que se generó una imagen."),
+    DIRECTOR("DIRECTORA IA 360", "Actúa como directora técnica y de producción de Creador IA 360. Evalúa el estado del proyecto, organiza prioridades, detecta riesgos y prepara un plan por etapas. Separa lo confirmado, pendiente de comprobar y propuesto. Prioriza costo inicial de $0 MXN, privacidad, estabilidad Android y conservación de proyectos. No afirmes que ejecutaste tareas que no realizaste. No publiques, despliegues, instales, borres datos, cambies secretos ni actives servicios de pago sin autorización explícita.")
 }
 
 internal data class OrchestratedResult(
