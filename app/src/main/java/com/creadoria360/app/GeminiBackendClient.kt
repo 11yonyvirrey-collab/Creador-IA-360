@@ -8,11 +8,12 @@ import java.net.URL
 
 /** Calls the user's own HTTPS proxy. No Gemini API key is stored in this Android app. */
 internal object GeminiBackendClient {
-    suspend fun checkHealth(backendBaseUrl: String): String = withContext(Dispatchers.IO) {
+    suspend fun checkHealth(backendBaseUrl: String, accessToken: String = ""): String = withContext(Dispatchers.IO) {
         val base = backendBaseUrl.trim().trimEnd('/')
         require(base.startsWith("https://")) { "Usa una dirección HTTPS segura para el servidor." }
         val connection = (URL("$base/health").openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
+            if (accessToken.isNotBlank()) setRequestProperty("Authorization", "Bearer $accessToken")
             connectTimeout = 8_000
             readTimeout = 8_000
         }
@@ -26,7 +27,7 @@ internal object GeminiBackendClient {
         } finally { connection.disconnect() }
     }
 
-    suspend fun ask(backendBaseUrl: String, prompt: String, provider: String = "gemini"): String = withContext(Dispatchers.IO) {
+    suspend fun ask(backendBaseUrl: String, prompt: String, provider: String = "gemini", accessToken: String = ""): String = withContext(Dispatchers.IO) {
         require(provider == "gemini" || provider == "openai") { "Proveedor IA no compatible." }
         val base = backendBaseUrl.trim().trimEnd('/')
         require(base.startsWith("https://")) { "Usa una dirección HTTPS segura para el servidor." }
@@ -37,6 +38,7 @@ internal object GeminiBackendClient {
             readTimeout = 60_000
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            if (accessToken.isNotBlank()) setRequestProperty("Authorization", "Bearer $accessToken")
         }
         try {
             val body = JSONObject().put("prompt", prompt.take(12000)).toString()
