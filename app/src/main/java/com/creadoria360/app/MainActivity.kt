@@ -216,7 +216,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Personajes", "Video IA", "Radar", "Publicar", "Equipo IA", "Ajustes").forEach { item ->
+                    listOf("Crear", "Gerencia IA", "Cine IA", "Personajes", "Video IA", "Radar", "Publicar", "Equipo IA", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -360,6 +360,7 @@ fun VideoCreatorApp() {
                 Text("Versión 1.7.0· Creador IA 360 · Módulos en desarrollo", color = Color.Gray, fontSize = 11.sp)
                 } else {
                     when (selectedSection) {
+                        "Gerencia IA" -> ProductionManagerScreen(context)
                         "Cine IA" -> CineStudioScreen()
                         "Personajes" -> CharacterStudioScreen(context)
                         "Video IA" -> VideoStudioScreen(context)
