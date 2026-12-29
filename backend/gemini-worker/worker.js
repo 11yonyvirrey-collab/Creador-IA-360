@@ -96,7 +96,7 @@ export default {
         .flatMap(item => item?.content || [])
         .filter(item => item?.type === "output_text" && typeof item.text === "string")
         .map(item => item.text)
-        .join("\\n").trim();
+        .join("\n").trim();
       if (!text) return reply({ error: "OpenAI no devolvió texto en la respuesta." }, 502);
       return reply({ text, model: data.model || model });
     }
