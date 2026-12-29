@@ -23,7 +23,8 @@ internal object GeminiBackendClient {
             val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val json = JSONObject(body)
             if (!json.optBoolean("ok", false)) throw IllegalStateException("El servidor no confirmó disponibilidad.")
-            "Servidor disponible. Esto no garantiza que Gemini tenga cuota o clave configurada."
+            if (!json.optBoolean("configured", false)) throw IllegalStateException("El Worker responde, pero faltan GEMINI_API_KEY o APP_ACCESS_TOKEN.")
+            "Backend configurado y disponible. Aún falta comprobar una generación real de Gemini."
         } finally { connection.disconnect() }
     }
 
