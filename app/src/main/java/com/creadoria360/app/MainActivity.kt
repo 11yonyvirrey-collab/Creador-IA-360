@@ -328,7 +328,7 @@ fun VideoCreatorApp() {
                         }
                     }
                 }
-                Text("Versión 1.4.0 · Creador IA 360 · Módulos en desarrollo", color = Color.Gray, fontSize = 11.sp)
+                Text("Versión 1.7.0· Creador IA 360 · Módulos en desarrollo", color = Color.Gray, fontSize = 11.sp)
                 } else {
                     when (selectedSection) {
                         "Cine IA" -> CineStudioScreen()
