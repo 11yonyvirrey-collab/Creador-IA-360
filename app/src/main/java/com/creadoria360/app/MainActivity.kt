@@ -64,6 +64,35 @@ private data class CreatorProject(
     val script: String
 )
 
+private data class CharacterProfile(
+    val name: String, val role: String, val appearance: String,
+    val personality: String, val voice: String, val background: String,
+    val imagePrompt: String
+)
+private const val CHARACTERS_KEY = "character_profiles_v1"
+private fun readCharacterProfiles(context: Context): List<CharacterProfile> {
+    val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(CHARACTERS_KEY, "[]") ?: "[]"
+    return runCatching {
+        val array = JSONArray(raw)
+        buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                add(CharacterProfile(item.optString("name"), item.optString("role"), item.optString("appearance"),
+                    item.optString("personality"), item.optString("voice"), item.optString("background"), item.optString("imagePrompt")))
+            }
+        }
+    }.getOrDefault(emptyList())
+}
+private fun writeCharacterProfiles(context: Context, profiles: List<CharacterProfile>) {
+    val array = JSONArray()
+    profiles.forEach { profile -> array.put(JSONObject().apply {
+        put("name", profile.name); put("role", profile.role); put("appearance", profile.appearance)
+        put("personality", profile.personality); put("voice", profile.voice)
+        put("background", profile.background); put("imagePrompt", profile.imagePrompt)
+    }) }
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(CHARACTERS_KEY, array.toString()).apply()
+}
+
 private fun readProjects(context: Context): List<CreatorProject> {
     val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .getString(PROJECTS_KEY, "[]") ?: "[]"
@@ -187,7 +216,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Personajes", "Video IA", "Radar", "Publicar", "Equipo IA", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -332,6 +361,8 @@ fun VideoCreatorApp() {
                 } else {
                     when (selectedSection) {
                         "Cine IA" -> CineStudioScreen()
+                        "Personajes" -> CharacterStudioScreen(context)
+                        "Video IA" -> VideoStudioScreen(context)
                         "Radar" -> RadarScreen()
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
@@ -483,6 +514,182 @@ private fun CineStudioScreen() {
         }
     }
     Text("Las herramientas de generación de películas y episodios completos se habilitarán al conectar servicios compatibles. Los proyectos y borradores de este módulo se guardan localmente.", color = Color(0xFF8A4B00), fontSize = 12.sp)
+}
+
+
+@Composable
+private fun CharacterStudioScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val backendUrl = prefs.getString("gemini_backend_url", "") ?: ""
+    val backendToken = prefs.getString("gemini_backend_token", "") ?: ""
+    val profiles = remember { mutableStateListOf<CharacterProfile>().apply { addAll(readCharacterProfiles(context)) } }
+    var name by remember { mutableStateOf("") }
+    var role by remember { mutableStateOf("Protagonista") }
+    var appearance by remember { mutableStateOf("") }
+    var personality by remember { mutableStateOf("") }
+    var voice by remember { mutableStateOf("Español mexicano; tono natural y distintivo") }
+    var background by remember { mutableStateOf("") }
+    var imagePrompt by remember { mutableStateOf("") }
+    var generating by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Crea fichas de personajes y conserva su continuidad entre producciones.") }
+    val scope = rememberCoroutineScope()
+    ModuleHeader("🎭 Taller de personajes IA", "Diseña personajes originales, personalidad, apariencia, voz y pasado. Guarda sus fichas para reutilizarlas.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("Ficha del personaje", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            OutlinedTextField(name, { name = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Nombre del personaje") }, singleLine = true)
+            OutlinedTextField(role, { role = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Papel en la historia") }, singleLine = true)
+            OutlinedTextField(appearance, { appearance = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Apariencia física y vestuario") })
+            OutlinedTextField(personality, { personality = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Personalidad, virtudes y defectos") })
+            OutlinedTextField(voice, { voice = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Estilo de voz y forma de hablar") })
+            OutlinedTextField(background, { background = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Historia, motivaciones y relaciones") })
+            Button(enabled = !generating && name.isNotBlank() && backendUrl.startsWith("https://"), onClick = {
+                generating = true
+                status = "Gemini está diseñando el personaje…"
+                scope.launch {
+                    try {
+                        val brief = """
+                            Diseña una ficha profesional de personaje audiovisual en español mexicano.
+                            Conserva el nombre exacto. Amplía apariencia, vestuario, personalidad, defectos,
+                            motivaciones, pasado, relaciones, evolución y voz. Añade una sección titulada
+                            PROMPT VISUAL para crear una imagen consistente del personaje: cuerpo completo,
+                            rasgos, ropa, iluminación, estilo visual y fondo neutro. Evita contradicciones.
+                            No afirmes que ya se generó una imagen.
+                            Nombre: $name
+                            Papel: $role
+                            Apariencia inicial: $appearance
+                            Personalidad inicial: $personality
+                            Voz: $voice
+                            Historia: $background
+                        """.trimIndent()
+                        val generated = AiOrchestrator.execute(AiEngine.GEMINI, backendUrl, AiTask.CHARACTER, brief, accessToken = backendToken).result.text
+                        personality = generated
+                        imagePrompt = generated.substringAfter("PROMPT VISUAL", "").trim().ifBlank {
+                            "Retrato de cuerpo completo de $name. $appearance. Vestuario y rasgos consistentes. Fondo neutro."
+                        }
+                        status = "Ficha ampliada por Gemini. Revísala y guárdala."
+                    } catch (error: Exception) {
+                        status = error.message ?: "No se pudo crear el personaje con Gemini."
+                    } finally { generating = false }
+                }
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (generating) "Diseñando personaje…" else "✨ Crear personaje con Gemini")
+            }
+            if (!backendUrl.startsWith("https://")) Text("Configura primero el backend HTTPS en Equipo IA para utilizar Gemini.", color = Color(0xFF8A4B00), fontSize = 12.sp)
+            OutlinedButton(enabled = name.isNotBlank(), onClick = {
+                val profile = CharacterProfile(name.trim(), role.trim(), appearance.trim(), personality.trim(), voice.trim(), background.trim(), imagePrompt)
+                val index = profiles.indexOfFirst { it.name.equals(profile.name, ignoreCase = true) }
+                if (index >= 0) profiles[index] = profile else profiles.add(profile)
+                writeCharacterProfiles(context, profiles)
+                status = "Personaje '" + profile.name + "' guardado en este dispositivo."
+            }, modifier = Modifier.fillMaxWidth()) { Text("💾 Guardar ficha del personaje") }
+            if (imagePrompt.isNotBlank()) {
+                Text("Prompt visual preparado", fontWeight = FontWeight.SemiBold)
+                Text(imagePrompt, fontSize = 12.sp)
+            }
+            Text(status, color = Purple, fontSize = 12.sp)
+        }
+    }
+    if (profiles.isNotEmpty()) Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Personajes guardados (" + profiles.size + ")", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            profiles.forEach { profile ->
+                Divider(color = Color(0xFFE7E2F0))
+                Text(profile.name, fontWeight = FontWeight.SemiBold)
+                Text(profile.role, color = Purple, fontSize = 12.sp)
+                Text(profile.personality.take(240), fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        name = profile.name; role = profile.role; appearance = profile.appearance
+                        personality = profile.personality; voice = profile.voice
+                        background = profile.background; imagePrompt = profile.imagePrompt
+                        status = "Ficha de " + profile.name + " cargada para editar."
+                    }) { Text("Editar") }
+                    TextButton(onClick = {
+                        profiles.remove(profile); writeCharacterProfiles(context, profiles)
+                        status = "Personaje eliminado de la biblioteca local."
+                    }) { Text("Eliminar") }
+                }
+            }
+        }
+    }
+    Text("Las fichas y prompts visuales se guardan. Generar imágenes requiere conectar un proveedor de imágenes; todavía no produce archivos de imagen.", color = Color(0xFF8A4B00), fontSize = 12.sp)
+}
+
+@Composable
+private fun VideoStudioScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    var idea by remember { mutableStateOf(prefs.getString("video_idea", "") ?: "") }
+    var style by remember { mutableStateOf(prefs.getString("video_style", "Cine realista") ?: "Cine realista") }
+    var duration by remember { mutableStateOf(prefs.getString("video_duration", "5 segundos") ?: "5 segundos") }
+    var format by remember { mutableStateOf(prefs.getString("video_format", "Vertical 9:16") ?: "Vertical 9:16") }
+    var prompt by remember { mutableStateOf(prefs.getString("video_prompt", "") ?: "") }
+    val backendUrl = prefs.getString("gemini_backend_url", "") ?: ""
+    val backendToken = prefs.getString("gemini_backend_token", "") ?: ""
+    var generating by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Prepara instrucciones de producción para un generador de video compatible.") }
+    val scope = rememberCoroutineScope()
+    ModuleHeader("🎞️ Estudio de video IA", "Prepara clips con dirección visual, movimientos de cámara, continuidad y formato para redes o cine.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            OutlinedTextField(idea, { idea = it; prefs.edit().putString("video_idea", it).apply() }, modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Describe el video o la escena") })
+            Text("Estilo visual", fontWeight = FontWeight.SemiBold)
+            listOf("Cine realista", "Animación 3D", "Dibujos animados", "Documental", "Acción cinematográfica").forEach { option ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(option)
+                    RadioButton(selected = style == option, onClick = { style = option; prefs.edit().putString("video_style", option).apply() })
+                }
+            }
+            Text("Duración del clip")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("5 segundos", "10 segundos", "15 segundos").forEach { option ->
+                    FilterChip(selected = duration == option, onClick = { duration = option; prefs.edit().putString("video_duration", option).apply() }, label = { Text(option) })
+                }
+            }
+            Text("Formato")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Vertical 9:16", "Horizontal 16:9", "Cuadrado 1:1").forEach { option ->
+                    FilterChip(selected = format == option, onClick = { format = option; prefs.edit().putString("video_format", option).apply() }, label = { Text(option) })
+                }
+            }
+            Button(enabled = !generating && idea.isNotBlank() && backendUrl.startsWith("https://"), onClick = {
+                generating = true
+                status = "Gemini está preparando el prompt de producción…"
+                scope.launch {
+                    try {
+                        val request = """
+                            Actúa como directora de fotografía y especialista en prompts de video IA.
+                            Convierte la idea en un prompt técnico listo para un proveedor de generación de video.
+                            Incluye sujeto, acción, entorno, cámara, lente, iluminación, movimiento, composición,
+                            continuidad, audio sugerido y negativos. Devuelve también una lista breve de tomas.
+                            No afirmes que el video fue generado.
+                            Idea: $idea
+                            Estilo: $style
+                            Duración: $duration
+                            Formato: $format
+                        """.trimIndent()
+                        prompt = AiOrchestrator.execute(AiEngine.GEMINI, backendUrl, AiTask.SCRIPT, request, accessToken = backendToken).result.text
+                        prefs.edit().putString("video_prompt", prompt).apply()
+                        status = "Prompt de video preparado por Gemini. Aún falta conectar un motor de video."
+                    } catch (error: Exception) {
+                        status = error.message ?: "No se pudo preparar el prompt."
+                    } finally { generating = false }
+                }
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (generating) "Preparando…" else "✨ Preparar video con Gemini")
+            }
+            if (prompt.isNotBlank()) {
+                Text("Guion técnico y prompt", fontWeight = FontWeight.Bold)
+                Text(prompt, fontSize = 12.sp, lineHeight = 18.sp)
+                OutlinedButton(onClick = {
+                    val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, prompt) }
+                    context.startActivity(Intent.createChooser(send, "Compartir prompt de video"))
+                }, modifier = Modifier.fillMaxWidth()) { Text("Compartir prompt") }
+            }
+            Text(status, color = Purple, fontSize = 12.sp)
+        }
+    }
+    Text("Este módulo prepara prompts y tomas con IA, pero todavía no renderiza ni exporta MP4. La generación real requiere un proveedor de video con API y puede tener costo por segundo; no se activará ningún cobro sin autorización.", color = Color(0xFF8A4B00), fontSize = 12.sp)
 }
 
 @Composable
