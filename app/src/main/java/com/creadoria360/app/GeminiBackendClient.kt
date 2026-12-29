@@ -1,0 +1,59 @@
+package com.creadoria360.app
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** Calls the user's own HTTPS proxy. No Gemini API key is stored in this Android app. */
+internal object GeminiBackendClient {
+    suspend fun checkHealth(backendBaseUrl: String): String = withContext(Dispatchers.IO) {
+        val base = backendBaseUrl.trim().trimEnd('/')
+        require(base.startsWith("https://")) { "Usa una dirección HTTPS segura para el servidor." }
+        val connection = (URL("$base/health").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 8_000
+            readTimeout = 8_000
+        }
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw IllegalStateException("El servidor respondió con HTTP $code.")
+            val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val json = JSONObject(body)
+            if (!json.optBoolean("ok", false)) throw IllegalStateException("El servidor no confirmó disponibilidad.")
+            "Servidor disponible. Esto no garantiza que Gemini tenga cuota o clave configurada."
+        } finally { connection.disconnect() }
+    }
+
+    suspend fun ask(backendBaseUrl: String, prompt: String, provider: String = "gemini"): String = withContext(Dispatchers.IO) {
+        require(provider == "gemini" || provider == "openai") { "Proveedor IA no compatible." }
+        val base = backendBaseUrl.trim().trimEnd('/')
+        require(base.startsWith("https://")) { "Usa una dirección HTTPS segura para el servidor." }
+        require(prompt.isNotBlank()) { "Escribe una consulta antes de enviar." }
+        val connection = (URL("$base/api/$provider").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15_000
+            readTimeout = 60_000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        }
+        try {
+            val body = JSONObject().put("prompt", prompt.take(12000)).toString()
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val json = runCatching { JSONObject(responseText) }.getOrNull()
+            if (code !in 200..299) {
+                val message = json?.optString("error")?.takeIf { it.isNotBlank() }
+                    ?: "El servidor respondió con el código $code."
+                throw IllegalStateException(message)
+            }
+            json?.optString("text")?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("El servidor no devolvió texto. Revisa la configuración del backend.")
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
