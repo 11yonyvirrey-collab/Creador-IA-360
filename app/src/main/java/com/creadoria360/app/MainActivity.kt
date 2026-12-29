@@ -344,6 +344,7 @@ fun VideoCreatorApp() {
 }
 
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CineStudioScreen() {
     val context = LocalContext.current
@@ -520,6 +521,7 @@ private fun PublishScreen(context: Context) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AiTeamScreen(context: Context) {
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
