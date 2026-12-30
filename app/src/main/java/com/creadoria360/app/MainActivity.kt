@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Equipo", "Logística", "Control", "Calidad", "Entregas", "Biblioteca", "Doblaje", "Subtítulos", "Promoción", "Estrenos", "Distribución", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Equipo", "Logística", "Control", "Calidad", "Entregas", "Biblioteca", "Doblaje", "Subtítulos", "Promoción", "Estrenos", "Distribución", "Propiedad intelectual", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -398,6 +398,7 @@ fun VideoCreatorApp() {
                         "Promoción" -> ProductionPromoCampaignScreen(context)
                         "Estrenos" -> ProductionReleaseLaunchScreen(context)
                         "Distribución" -> ProductionDistributionRightsScreen(context)
+                        "Propiedad intelectual" -> ProductionIntellectualPropertyScreen(context)
                         "Radar" -> RadarScreen()
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
@@ -6791,4 +6792,196 @@ private fun ProductionSubtitleLocalizationScreen(context: Context) {
             dismissButton = { TextButton(onClick = { showEditor = false; clearForm() }) { Text("Cancelar") } }
         )
     }
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProductionIntellectualPropertyScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val storageKey = "production_intellectual_property_v1"
+    val workTypes = listOf("Guion", "Música", "Letra", "Personaje", "Diseño", "Fotografía", "Video", "Marca / logotipo", "Obra audiovisual", "Otro")
+    val ownershipTypes = listOf("Propio", "Coautoría", "Licenciado", "Cesión recibida", "Por determinar")
+    val statuses = listOf("Borrador", "Por documentar", "En trámite", "Registrado", "Licencia vigente", "Requiere renovación", "En disputa", "Cerrado")
+    val records = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString(storageKey, "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var showEditor by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var statusFilter by remember { mutableStateOf("Todos") }
+    var project by remember { mutableStateOf("") }
+    var workTitle by remember { mutableStateOf("") }
+    var workType by remember { mutableStateOf(workTypes.first()) }
+    var authors by remember { mutableStateOf("") }
+    var rightsHolder by remember { mutableStateOf("") }
+    var ownershipType by remember { mutableStateOf(ownershipTypes.first()) }
+    var territory by remember { mutableStateOf("México") }
+    var registrationOffice by remember { mutableStateOf("") }
+    var registrationNumber by remember { mutableStateOf("") }
+    var registrationDate by remember { mutableStateOf("") }
+    var licenseStart by remember { mutableStateOf("") }
+    var licenseEnd by remember { mutableStateOf("") }
+    var permissionNotes by remember { mutableStateOf("") }
+    var evidenceLink by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf(statuses.first()) }
+    var notes by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+
+    fun persist() {
+        val array = JSONArray()
+        records.forEach { array.put(it) }
+        prefs.edit().putString(storageKey, array.toString()).apply()
+    }
+    fun clearForm() {
+        editingId = null; project = ""; workTitle = ""; workType = workTypes.first()
+        authors = ""; rightsHolder = ""; ownershipType = ownershipTypes.first(); territory = "México"
+        registrationOffice = ""; registrationNumber = ""; registrationDate = ""
+        licenseStart = ""; licenseEnd = ""; permissionNotes = ""; evidenceLink = ""
+        status = statuses.first(); notes = ""
+    }
+    val visible = records.filter { item ->
+        val haystack = listOf("project", "workTitle", "workType", "authors", "rightsHolder", "territory", "registrationOffice", "registrationNumber")
+            .joinToString(" ") { item.optString(it) }
+        (statusFilter == "Todos" || item.optString("status") == statusFilter) &&
+            (query.isBlank() || haystack.contains(query.trim(), ignoreCase = true))
+    }.sortedBy { it.optString("workTitle") }
+    val registered = records.count { it.optString("status") == "Registrado" }
+    val inProcess = records.count { it.optString("status") == "En trámite" }
+    val renewals = records.count { it.optString("status") == "Requiere renovación" }
+
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Propiedad intelectual y derechos de autor", style = MaterialTheme.typography.headlineSmall)
+        Text("Expedientes para organizar autores, titularidad, permisos, registros y evidencias de cada obra.", color = Color.Gray)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Obras" to records.size, "Registradas" to registered, "En trámite" to inProcess, "Renovar" to renewals).forEach { (label, count) ->
+                Card(Modifier.weight(1f)) {
+                    Column(Modifier.padding(8.dp)) {
+                        Text(count.toString(), style = MaterialTheme.typography.titleLarge)
+                        Text(label, fontSize = 10.sp, color = Color.Gray)
+                    }
+                }
+            }
+        }
+        Button(onClick = { clearForm(); showEditor = true }, modifier = Modifier.fillMaxWidth()) { Text("＋ Añadir obra o expediente") }
+        OutlinedTextField(query, { query = it }, label = { Text("Buscar obra, autor, titular, proyecto o registro") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        var filterExpanded by remember { mutableStateOf(false) }
+        Box {
+            OutlinedButton(onClick = { filterExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text("Estado: $statusFilter") }
+            DropdownMenu(expanded = filterExpanded, onDismissRequest = { filterExpanded = false }) {
+                (listOf("Todos") + statuses).forEach { option ->
+                    DropdownMenuItem(text = { Text(option) }, onClick = { statusFilter = option; filterExpanded = false })
+                }
+            }
+        }
+        if (visible.isEmpty()) Text(if (records.isEmpty()) "Aún no hay obras documentadas." else "No hay expedientes con esos filtros.", color = Color.Gray)
+        visible.forEach { item ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(item.optString("workTitle"), style = MaterialTheme.typography.titleMedium)
+                    Text("${item.optString("project").ifBlank { "Proyecto general" }} · ${item.optString("workType")}", color = Color.Gray)
+                    Text("Autoría: ${item.optString("authors").ifBlank { "Sin documentar" }}")
+                    Text("Titular: ${item.optString("rightsHolder")} · ${item.optString("ownershipType")}")
+                    Text("Territorio: ${item.optString("territory")} · Estado: ${item.optString("status")}")
+                    if (item.optString("registrationNumber").isNotBlank()) Text("Registro: ${item.optString("registrationOffice")} · ${item.optString("registrationNumber")}")
+                    if (item.optString("licenseStart").isNotBlank() || item.optString("licenseEnd").isNotBlank())
+                        Text("Licencia: ${item.optString("licenseStart").ifBlank { "Sin inicio" }} – ${item.optString("licenseEnd").ifBlank { "Sin fin" }}")
+                    if (item.optString("evidenceLink").isNotBlank()) Text("Evidencia: ${item.optString("evidenceLink")}", color = Purple, fontSize = 12.sp)
+                    if (item.optString("notes").isNotBlank()) Text(item.optString("notes"), fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            editingId = item.optString("id"); project = item.optString("project")
+                            workTitle = item.optString("workTitle"); workType = item.optString("workType", workTypes.first())
+                            authors = item.optString("authors"); rightsHolder = item.optString("rightsHolder")
+                            ownershipType = item.optString("ownershipType", ownershipTypes.first()); territory = item.optString("territory")
+                            registrationOffice = item.optString("registrationOffice"); registrationNumber = item.optString("registrationNumber")
+                            registrationDate = item.optString("registrationDate"); licenseStart = item.optString("licenseStart")
+                            licenseEnd = item.optString("licenseEnd"); permissionNotes = item.optString("permissionNotes")
+                            evidenceLink = item.optString("evidenceLink"); status = item.optString("status", statuses.first())
+                            notes = item.optString("notes"); showEditor = true
+                        }) { Text("Editar") }
+                        TextButton(onClick = { records.remove(item); persist(); message = "Expediente eliminado." }) {
+                            Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+        }
+        if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.primary)
+        Text("Este centro solo organiza información y evidencias que tú aportas. No registra obras, certifica titularidad, verifica contratos ni sustituye asesoría legal.", color = Color(0xFF8A4B00), fontSize = 11.sp)
+    }
+    if (showEditor) AlertDialog(
+        onDismissRequest = { showEditor = false; clearForm() },
+        title = { Text(if (editingId == null) "Nuevo expediente de derechos" else "Editar expediente") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(project, { project = it }, label = { Text("Proyecto / producción") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(workTitle, { workTitle = it }, label = { Text("Título de la obra *") }, modifier = Modifier.fillMaxWidth())
+                var typeExpanded by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(onClick = { typeExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text("Tipo: $workType") }
+                    DropdownMenu(expanded = typeExpanded, onDismissRequest = { typeExpanded = false }) {
+                        workTypes.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { workType = option; typeExpanded = false }) }
+                    }
+                }
+                OutlinedTextField(authors, { authors = it }, label = { Text("Autor(es) / colaboradores") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(rightsHolder, { rightsHolder = it }, label = { Text("Titular de derechos *") }, modifier = Modifier.fillMaxWidth())
+                var ownershipExpanded by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(onClick = { ownershipExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text("Titularidad: $ownershipType") }
+                    DropdownMenu(expanded = ownershipExpanded, onDismissRequest = { ownershipExpanded = false }) {
+                        ownershipTypes.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { ownershipType = option; ownershipExpanded = false }) }
+                    }
+                }
+                OutlinedTextField(territory, { territory = it }, label = { Text("País / territorio") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(registrationOffice, { registrationOffice = it }, label = { Text("Oficina / entidad de registro") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(registrationNumber, { registrationNumber = it }, label = { Text("Número / folio de registro") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(registrationDate, { registrationDate = it }, label = { Text("Fecha de registro (AAAA-MM-DD)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(licenseStart, { licenseStart = it }, label = { Text("Inicio de licencia (AAAA-MM-DD)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(licenseEnd, { licenseEnd = it }, label = { Text("Fin de licencia (AAAA-MM-DD)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(permissionNotes, { permissionNotes = it }, label = { Text("Permisos, consentimientos y cesiones") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                OutlinedTextField(evidenceLink, { evidenceLink = it }, label = { Text("Enlace a evidencia / documento") }, modifier = Modifier.fillMaxWidth())
+                var statusExpanded by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(onClick = { statusExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text("Estado: $status") }
+                    DropdownMenu(expanded = statusExpanded, onDismissRequest = { statusExpanded = false }) {
+                        statuses.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { status = option; statusExpanded = false }) }
+                    }
+                }
+                OutlinedTextField(notes, { notes = it }, label = { Text("Notas adicionales") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                fun validDate(value: String): Boolean =
+                    value.isBlank() || runCatching { java.time.LocalDate.parse(value.trim()); true }.getOrDefault(false)
+                val ordered = licenseStart.isBlank() || licenseEnd.isBlank() ||
+                    runCatching { !java.time.LocalDate.parse(licenseEnd.trim()).isBefore(java.time.LocalDate.parse(licenseStart.trim())) }.getOrDefault(false)
+                if (workTitle.isBlank() || rightsHolder.isBlank()) message = "Indica el título de la obra y el titular de derechos."
+                else if (!validDate(registrationDate) || !validDate(licenseStart) || !validDate(licenseEnd) || !ordered)
+                    message = "Revisa las fechas: usa AAAA-MM-DD y el fin de licencia no puede ser anterior al inicio."
+                else {
+                    val id = editingId ?: java.util.UUID.randomUUID().toString()
+                    val record = JSONObject().put("id", id).put("project", project.trim())
+                        .put("workTitle", workTitle.trim()).put("workType", workType).put("authors", authors.trim())
+                        .put("rightsHolder", rightsHolder.trim()).put("ownershipType", ownershipType).put("territory", territory.trim())
+                        .put("registrationOffice", registrationOffice.trim()).put("registrationNumber", registrationNumber.trim())
+                        .put("registrationDate", registrationDate.trim()).put("licenseStart", licenseStart.trim())
+                        .put("licenseEnd", licenseEnd.trim()).put("permissionNotes", permissionNotes.trim())
+                        .put("evidenceLink", evidenceLink.trim()).put("status", status).put("notes", notes.trim())
+                        .put("updatedAt", System.currentTimeMillis())
+                    val index = records.indexOfFirst { it.optString("id") == id }
+                    if (index >= 0) records[index] = record else records.add(record)
+                    persist(); message = if (editingId == null) "Expediente guardado." else "Expediente actualizado."
+                    showEditor = false; clearForm()
+                }
+            }) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = { showEditor = false; clearForm() }) { Text("Cancelar") } }
+    )
 }
