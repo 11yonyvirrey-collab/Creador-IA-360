@@ -357,6 +357,14 @@ private fun CineStudioScreen() {
     var characters by remember { mutableStateOf(prefs.getString("cine_characters", "Personajes originales con apariencia, voz y personalidad constantes.") ?: "") }
     var result by remember { mutableStateOf(prefs.getString("cine_outline", "") ?: "") }
     var ideas by remember { mutableStateOf(prefs.getString("cine_ideas", "") ?: "") }
+    var aiTask by remember { mutableStateOf(AiTask.SERIES) }
+    var aiTaskMenu by remember { mutableStateOf(false) }
+    var aiLoading by remember { mutableStateOf(false) }
+    var aiStatus by remember { mutableStateOf("La IA remota requiere configurar el backend en Equipo IA. El modo local ofrece una guía básica.") }
+    val aiScope = rememberCoroutineScope()
+    val aiEngine = AiEngine.values().firstOrNull { it.name == (prefs.getString("ai_engine", "AUTO") ?: "AUTO") } ?: AiEngine.AUTO
+    val aiBackendUrl = prefs.getString("gemini_backend_url", "") ?: ""
+    val aiBackendToken = prefs.getString("gemini_backend_token", "") ?: ""
     fun persist() {
         prefs.edit().putString("cine_title", title).putString("cine_format", format)
             .putString("cine_genre", genre).putString("cine_episodes", episodes)
@@ -394,6 +402,43 @@ private fun CineStudioScreen() {
             }
             OutlinedTextField(premise, { premise = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Idea o sinopsis") }, placeholder = { Text("Describe la historia que quieres contar") })
             OutlinedTextField(characters, { characters = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Personajes y continuidad") }, placeholder = { Text("Nombres, aspecto, voces, relaciones y rasgos") })
+            Text("Producción asistida por IA", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            ExposedDropdownMenuBox(expanded = aiTaskMenu, onExpandedChange = { aiTaskMenu = !aiTaskMenu }) {
+                OutlinedTextField(aiTask.title, {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(),
+                    label = { Text("Qué quieres desarrollar") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(aiTaskMenu) })
+                ExposedDropdownMenu(expanded = aiTaskMenu, onDismissRequest = { aiTaskMenu = false }) {
+                    listOf(AiTask.SERIES, AiTask.PROJECT_BIBLE, AiTask.CHARACTERS, AiTask.STORYBOARD, AiTask.IMAGE_PROMPTS, AiTask.VIDEO_PROMPTS, AiTask.PRODUCTION_PLAN).forEach { option ->
+                        DropdownMenuItem(text = { Text(option.title) }, onClick = { aiTask = option; aiTaskMenu = false })
+                    }
+                }
+            }
+            Button(enabled = !aiLoading && premise.isNotBlank(), onClick = {
+                aiLoading = true
+                aiStatus = "Preparando solicitud para el motor seleccionado…"
+                aiScope.launch {
+                    try {
+                        val requestText = """
+                            PRODUCCIÓN: $title
+                            FORMATO: $format
+                            GÉNERO: $genre
+                            EXTENSIÓN: $episodes
+                            SINOPSIS / IDEA: $premise
+                            PERSONAJES Y CONTINUIDAD: $characters
+                            Desarrolla esta solicitud como parte de una producción audiovisual coherente.
+                        """.trimIndent()
+                        val output = AiOrchestrator.execute(aiEngine, aiBackendUrl, aiTask, requestText, accessToken = aiBackendToken)
+                        result = output.result.text
+                        persist()
+                        aiStatus = "Resultado preparado por ${output.result.engine.label}. ${output.result.note}"
+                    } catch (error: Exception) {
+                        aiStatus = error.message ?: "No se pudo completar la tarea de IA."
+                    } finally { aiLoading = false }
+                }
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (aiLoading) "La IA está trabajando…" else "🤖 Desarrollar con IA")
+            }
+            Text(aiStatus, fontSize = 12.sp, color = if (aiStatus.startsWith("Resultado")) Purple else Color(0xFF8A4B00))
+            Text("El botón usa el motor configurado en Equipo IA. Sin backend remoto, Automático puede recurrir a plantillas locales; no equivale a generación avanzada.", fontSize = 12.sp, color = Color.Gray)
             Button(onClick = {
                 val structure = if (format == "Miniserie") {
                     val count = episodes.substringBefore(' ').toIntOrNull() ?: 6
@@ -403,7 +448,7 @@ private fun CineStudioScreen() {
                 }
                 result = "TÍTULO: $title\nFORMATO: $format\nGÉNERO: $genre\nSINOPSIS: $premise\nPERSONAJES: $characters\n\nESTRUCTURA DE PRODUCCIÓN\n$structure\n\nNOTA: Este es un esquema inicial editable; la generación audiovisual con IA requiere conectar proveedores de video, imagen y voz."
                 persist()
-            }, modifier = Modifier.fillMaxWidth()) { Text("✨ Crear estructura de producción") }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Crear esquema local básico") }
             OutlinedButton(onClick = {
                 ideas = "IDEAS ADICIONALES PARA DESARROLLAR\n• Crear una biblia de personajes con rasgos y continuidad.\n• Diseñar un arco de temporada y evolución emocional.\n• Preparar storyboard y lista de escenas.\n• Crear póster, tráiler y materiales promocionales.\n• Adaptar avances y clips verticales para redes sociales.\n• Preparar subtítulos y versiones en otros idiomas.\n\nLas ideas quedan como propuestas; no se publicará ni se contratará ningún servicio sin autorización."
                 persist()
