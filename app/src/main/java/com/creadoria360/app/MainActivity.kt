@@ -419,6 +419,28 @@ private fun CineStudioScreen() {
         }
     }
     var ideas by remember { mutableStateOf(prefs.getString("cine_ideas", "") ?: "") }
+    val productionStages = listOf(
+        "Desarrollo de la idea y sinopsis",
+        "Biblia maestra y reglas del universo",
+        "Diseño de personajes",
+        "Escaleta de episodios o estructura por actos",
+        "Guion y diálogos",
+        "Desglose técnico de escenas",
+        "Storyboard y referencias visuales",
+        "Prompts de imagen y video",
+        "Plan de producción y rodaje",
+        "Revisión de continuidad y versión final"
+    )
+    val completedStages = remember {
+        mutableStateMapOf<String, Boolean>().apply {
+            runCatching {
+                val saved = JSONObject(prefs.getString("cine_stage_progress_v1", "{}") ?: "{}")
+                productionStages.forEach { stage -> put(stage, saved.optBoolean(stage, false)) }
+            }.onFailure { productionStages.forEach { stage -> put(stage, false) } }
+        }
+    }
+    val completedStageCount = completedStages.values.count { it }
+    val stageProgress = completedStageCount.toFloat() / productionStages.size.toFloat()
     var aiTask by remember { mutableStateOf(AiTask.SERIES) }
     var aiTaskMenu by remember { mutableStateOf(false) }
     var aiLoading by remember { mutableStateOf(false) }
@@ -478,6 +500,34 @@ private fun CineStudioScreen() {
         ).joinToString("\n")
     }
     ModuleHeader("🎬 Cine IA Studio", "Crea películas, miniseries y universos de historias. Conserva personajes y continuidad entre episodios.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Ruta de producción", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Marca cada etapa cuando esté terminada. El avance se guarda en este dispositivo.", fontSize = 12.sp, color = Color.Gray)
+            Text("$completedStageCount de ${productionStages.size} etapas completadas", fontWeight = FontWeight.SemiBold, color = Purple)
+            LinearProgressIndicator(progress = stageProgress, modifier = Modifier.fillMaxWidth())
+            productionStages.forEach { stage ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                    Checkbox(
+                        checked = completedStages[stage] == true,
+                        onCheckedChange = { checked ->
+                            completedStages[stage] = checked
+                            prefs.edit().putString("cine_stage_progress_v1", JSONObject().apply {
+                                productionStages.forEach { item -> put(item, completedStages[item] == true) }
+                            }.toString()).apply()
+                        }
+                    )
+                    Text(stage, modifier = Modifier.padding(top = 12.dp), fontSize = 13.sp)
+                }
+            }
+            OutlinedButton(onClick = {
+                productionStages.forEach { completedStages[it] = false }
+                prefs.edit().putString("cine_stage_progress_v1", JSONObject().apply {
+                    productionStages.forEach { put(it, false) }
+                }.toString()).apply()
+            }, modifier = Modifier.fillMaxWidth()) { Text("Reiniciar seguimiento de etapas") }
+        }
+    }
     Card(shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Nueva producción", fontWeight = FontWeight.Bold, fontSize = 18.sp)
