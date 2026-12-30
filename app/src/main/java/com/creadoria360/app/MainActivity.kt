@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Equipo", "Logística", "Control", "Calidad", "Entregas", "Biblioteca", "Doblaje", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Equipo", "Logística", "Control", "Calidad", "Entregas", "Biblioteca", "Doblaje", "Subtítulos", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -394,6 +394,7 @@ fun VideoCreatorApp() {
                         "Entregas" -> ProductionDeliveryCenterScreen(context)
                         "Biblioteca" -> ProductionAssetLibraryScreen(context)
                         "Doblaje" -> ProductionDubbingStudioScreen(context)
+                        "Subtítulos" -> ProductionSubtitleLocalizationScreen(context)
                         "Radar" -> RadarScreen()
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
@@ -6132,6 +6133,158 @@ private fun ProductionDubbingStudioScreen(context: Context) {
                         val index = records.indexOfFirst { it.optString("id") == id }
                         if (index >= 0) records[index] = record else records.add(record)
                         persist(); message = if (editingId == null) "Línea de voz guardada." else "Línea de voz actualizada."
+                        showEditor = false; clearForm()
+                    }
+                }) { Text("Guardar") }
+            },
+            dismissButton = { TextButton(onClick = { showEditor = false; clearForm() }) { Text("Cancelar") } }
+        )
+    }
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProductionSubtitleLocalizationScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val storageKey = "production_subtitle_cues_v1"
+    val statuses = listOf("Borrador", "En traducción", "En revisión", "Aprobado", "Entregado")
+    val records = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString(storageKey, "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var showEditor by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var statusFilter by remember { mutableStateOf("Todos") }
+    var project by remember { mutableStateOf("") }
+    var episode by remember { mutableStateOf("") }
+    var scene by remember { mutableStateOf("") }
+    var language by remember { mutableStateOf("Español") }
+    var speaker by remember { mutableStateOf("") }
+    var startTime by remember { mutableStateOf("00:00:00,000") }
+    var endTime by remember { mutableStateOf("00:00:03,000") }
+    var subtitleText by remember { mutableStateOf("") }
+    var translator by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf(statuses.first()) }
+    var notes by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    fun persist() {
+        val array = JSONArray()
+        records.forEach { array.put(it) }
+        prefs.edit().putString(storageKey, array.toString()).apply()
+    }
+    fun clearForm() {
+        editingId = null; project = ""; episode = ""; scene = ""; language = "Español"
+        speaker = ""; startTime = "00:00:00,000"; endTime = "00:00:03,000"
+        subtitleText = ""; translator = ""; status = statuses.first(); notes = ""
+    }
+    fun parseTimestamp(value: String): Long? {
+        val match = Regex("^(\\d{2}):(\\d{2}):(\\d{2}),(\\d{3})$").matchEntire(value.trim()) ?: return null
+        val h = match.groupValues[1].toLong()
+        val m = match.groupValues[2].toLong()
+        val sec = match.groupValues[3].toLong()
+        val ms = match.groupValues[4].toLong()
+        if (m > 59 || sec > 59) return null
+        return ((h * 3600 + m * 60 + sec) * 1000) + ms
+    }
+    val filtered = records.filter { item ->
+        (statusFilter == "Todos" || item.optString("status") == statusFilter) &&
+            (query.isBlank() || listOf("project", "episode", "scene", "language", "speaker", "subtitleText", "translator", "notes")
+                .any { item.optString(it).contains(query.trim(), ignoreCase = true) })
+    }.sortedWith(compareBy<JSONObject> { it.optString("project") }.thenBy { it.optString("episode") }.thenBy { it.optLong("startMs") })
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Subtítulos y localización", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink)
+        Text("Organiza líneas, idiomas, traducciones y tiempos para cada producción.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Card(modifier = Modifier.weight(1f)) { Column(Modifier.padding(10.dp)) { Text("Líneas"); Text(records.size.toString(), fontSize = 22.sp, fontWeight = FontWeight.Bold) } }
+            Card(modifier = Modifier.weight(1f)) { Column(Modifier.padding(10.dp)) { Text("En revisión"); Text(records.count { it.optString("status") == "En revisión" }.toString(), fontSize = 22.sp, fontWeight = FontWeight.Bold) } }
+            Card(modifier = Modifier.weight(1f)) { Column(Modifier.padding(10.dp)) { Text("Aprobadas"); Text(records.count { it.optString("status") == "Aprobado" || it.optString("status") == "Entregado" }.toString(), fontSize = 22.sp, fontWeight = FontWeight.Bold) } }
+        }
+        Button(onClick = { clearForm(); showEditor = true }, modifier = Modifier.fillMaxWidth()) { Text("Agregar subtítulo") }
+        OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Buscar texto, idioma, proyecto o traductor") }, singleLine = true)
+        var filterExpanded by remember { mutableStateOf(false) }
+        ExposedDropdownMenuBox(expanded = filterExpanded, onExpandedChange = { filterExpanded = !filterExpanded }) {
+            OutlinedTextField(statusFilter, {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(), label = { Text("Filtrar por estado") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(filterExpanded) })
+            ExposedDropdownMenu(expanded = filterExpanded, onDismissRequest = { filterExpanded = false }) {
+                (listOf("Todos") + statuses).forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { statusFilter = option; filterExpanded = false }) }
+            }
+        }
+        if (filtered.isEmpty()) Text("No hay subtítulos registrados para este filtro.", color = Color.Gray)
+        filtered.forEach { item ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(item.optString("language").ifBlank { "Idioma sin indicar" }, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("${item.optString("project").ifBlank { "Proyecto general" }} · Episodio ${item.optString("episode").ifBlank { "—" }} · Escena ${item.optString("scene").ifBlank { "—" }}", fontSize = 12.sp)
+                    Text("${item.optString("startTime")} → ${item.optString("endTime")} · ${item.optString("speaker").ifBlank { "Sin personaje" }}", color = Purple, fontSize = 12.sp)
+                    Text(item.optString("subtitleText"), fontSize = 14.sp)
+                    Text("Traductor: ${item.optString("translator").ifBlank { "Sin asignar" }} · ${item.optString("status")}", fontSize = 12.sp)
+                    if (item.optString("notes").isNotBlank()) Text(item.optString("notes"), fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            editingId = item.optString("id"); project = item.optString("project")
+                            episode = item.optString("episode"); scene = item.optString("scene")
+                            language = item.optString("language"); speaker = item.optString("speaker")
+                            startTime = item.optString("startTime"); endTime = item.optString("endTime")
+                            subtitleText = item.optString("subtitleText"); translator = item.optString("translator")
+                            status = item.optString("status").ifBlank { statuses.first() }
+                            notes = item.optString("notes"); showEditor = true
+                        }) { Text("Editar") }
+                        TextButton(onClick = { records.remove(item); persist(); message = "Subtítulo eliminado." }) { Text("Eliminar", color = Color(0xFFB3261E)) }
+                    }
+                }
+            }
+        }
+        if (message.isNotBlank()) Text(message, color = Purple)
+        Text("Este módulo organiza texto y tiempos manualmente. No transcribe, traduce automáticamente, genera archivos SRT/VTT ni sincroniza con plataformas.", color = Color(0xFF8A4B00), fontSize = 11.sp)
+    }
+    if (showEditor) {
+        AlertDialog(
+            onDismissRequest = { showEditor = false; clearForm() },
+            title = { Text(if (editingId == null) "Nuevo subtítulo" else "Editar subtítulo") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(project, { project = it }, label = { Text("Proyecto") }, singleLine = true)
+                    OutlinedTextField(episode, { episode = it }, label = { Text("Episodio") }, singleLine = true)
+                    OutlinedTextField(scene, { scene = it }, label = { Text("Escena") }, singleLine = true)
+                    OutlinedTextField(language, { language = it }, label = { Text("Idioma / variante *") }, singleLine = true)
+                    OutlinedTextField(speaker, { speaker = it }, label = { Text("Personaje / hablante") }, singleLine = true)
+                    OutlinedTextField(startTime, { startTime = it }, label = { Text("Entrada HH:MM:SS,mmm") }, singleLine = true)
+                    OutlinedTextField(endTime, { endTime = it }, label = { Text("Salida HH:MM:SS,mmm") }, singleLine = true)
+                    OutlinedTextField(subtitleText, { subtitleText = it }, label = { Text("Texto del subtítulo *") }, minLines = 3)
+                    OutlinedTextField(translator, { translator = it }, label = { Text("Traductor / responsable") }, singleLine = true)
+                    var statusExpanded by remember { mutableStateOf(false) }
+                    ExposedDropdownMenuBox(expanded = statusExpanded, onExpandedChange = { statusExpanded = !statusExpanded }) {
+                        OutlinedTextField(status, {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(), label = { Text("Estado") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(statusExpanded) })
+                        ExposedDropdownMenu(expanded = statusExpanded, onDismissRequest = { statusExpanded = false }) {
+                            statuses.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { status = option; statusExpanded = false }) }
+                        }
+                    }
+                    OutlinedTextField(notes, { notes = it }, label = { Text("Notas de adaptación / revisión") }, minLines = 2)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val startMs = parseTimestamp(startTime)
+                    val endMs = parseTimestamp(endTime)
+                    if (language.isBlank() || subtitleText.isBlank()) message = "Indica el idioma y el texto del subtítulo."
+                    else if (startMs == null || endMs == null) message = "Usa tiempos válidos HH:MM:SS,mmm."
+                    else if (endMs <= startMs) message = "La salida debe ser posterior a la entrada."
+                    else {
+                        val id = editingId ?: java.util.UUID.randomUUID().toString()
+                        val record = JSONObject().put("id", id).put("project", project.trim())
+                            .put("episode", episode.trim()).put("scene", scene.trim()).put("language", language.trim())
+                            .put("speaker", speaker.trim()).put("startTime", startTime.trim()).put("endTime", endTime.trim())
+                            .put("startMs", startMs).put("endMs", endMs).put("subtitleText", subtitleText.trim())
+                            .put("translator", translator.trim()).put("status", status).put("notes", notes.trim())
+                            .put("updatedAt", System.currentTimeMillis())
+                        val index = records.indexOfFirst { it.optString("id") == id }
+                        if (index >= 0) records[index] = record else records.add(record)
+                        persist(); message = if (editingId == null) "Subtítulo guardado." else "Subtítulo actualizado."
                         showEditor = false; clearForm()
                     }
                 }) { Text("Guardar") }
