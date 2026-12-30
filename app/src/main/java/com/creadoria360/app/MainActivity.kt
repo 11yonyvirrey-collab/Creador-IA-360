@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -384,6 +384,7 @@ fun VideoCreatorApp() {
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
                         "Kit de medios" -> CreatorMediaKitScreen(context)
+                        "Patrocinios" -> SponsorshipCampaignsScreen(context)
                         "Ajustes" -> SettingsScreen(context, savedProjects)
                     }
                 }
@@ -2919,4 +2920,122 @@ private fun CreatorMediaKitScreen(context: Context) {
             Text(status, color = Purple, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
         }
     }
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SponsorshipCampaignsScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val records = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString("sponsorship_campaigns_v1", "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    fun persist() {
+        val array = JSONArray()
+        records.forEach { array.put(it) }
+        prefs.edit().putString("sponsorship_campaigns_v1", array.toString()).apply()
+    }
+    var brand by remember { mutableStateOf("") }
+    var project by remember { mutableStateOf("") }
+    var deliverables by remember { mutableStateOf("1 video corto + 2 historias") }
+    var deliveryDate by remember { mutableStateOf("") }
+    var publishDate by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var stage by remember { mutableStateOf("Por iniciar") }
+    var stageMenu by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Registra una colaboración confirmada y da seguimiento a sus entregables.") }
+    val stages = listOf("Por iniciar", "En producción", "En revisión", "Aprobada", "Publicada", "Cerrada")
+    val totalValue = records.filter { it.optString("stage") != "Cancelada" }.sumOf { it.optDouble("amount", 0.0).coerceAtLeast(0.0) }
+    val activeCount = records.count { it.optString("stage") !in listOf("Publicada", "Cerrada", "Cancelada") }
+    val publishedCount = records.count { it.optString("stage") == "Publicada" }
+
+    ModuleHeader("🤝 Centro de campañas y patrocinios", "Controla colaboraciones confirmadas, entregables, fechas de entrega y publicación, e inversión acordada.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Resumen de colaboraciones", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Campañas registradas"); Text(records.size.toString(), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("En seguimiento"); Text(activeCount.toString(), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Publicadas"); Text(publishedCount.toString(), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Valor registrado"); Text(String.format(java.util.Locale("es", "MX"), "$%,.2f MXN", totalValue), fontWeight = FontWeight.Bold) }
+            Text("El valor corresponde a importes introducidos manualmente; no confirma cobros.", fontSize = 11.sp, color = Color.Gray)
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("Nueva campaña patrocinada", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            OutlinedTextField(brand, { brand = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Marca / patrocinador") }, singleLine = true)
+            OutlinedTextField(project, { project = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Proyecto o contenido") }, singleLine = true)
+            OutlinedTextField(deliverables, { deliverables = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Entregables acordados") }, minLines = 2)
+            OutlinedTextField(deliveryDate, { deliveryDate = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fecha límite de entrega (AAAA-MM-DD)") }, singleLine = true)
+            OutlinedTextField(publishDate, { publishDate = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fecha de publicación (AAAA-MM-DD)") }, singleLine = true)
+            OutlinedTextField(amount, { amount = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Importe acordado (MXN)") }, singleLine = true)
+            Box {
+                OutlinedButton(onClick = { stageMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Estado: $stage") }
+                DropdownMenu(expanded = stageMenu, onDismissRequest = { stageMenu = false }) {
+                    stages.forEach { item -> DropdownMenuItem(text = { Text(item) }, onClick = { stage = item; stageMenu = false }) }
+                }
+            }
+            OutlinedTextField(notes, { notes = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Notas, condiciones y seguimiento") }, minLines = 2)
+            Button(onClick = {
+                val cleanAmount = amount.trim().replace(",", ".").toDoubleOrNull() ?: 0.0
+                val validDelivery = deliveryDate.isBlank() || deliveryDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))
+                val validPublish = publishDate.isBlank() || publishDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))
+                if (brand.isBlank()) status = "Escribe el nombre de la marca patrocinadora."
+                else if (!cleanAmount.isFinite() || cleanAmount < 0.0) status = "El importe debe ser un número igual o mayor que cero."
+                else if (!validDelivery || !validPublish) status = "Usa el formato de fecha AAAA-MM-DD."
+                else {
+                    records.add(JSONObject().put("id", System.currentTimeMillis().toString()).put("brand", brand.trim()).put("project", project.trim()).put("deliverables", deliverables.trim()).put("deliveryDate", deliveryDate.trim()).put("publishDate", publishDate.trim()).put("amount", cleanAmount).put("stage", stage).put("notes", notes.trim()).put("createdAt", System.currentTimeMillis()))
+                    persist()
+                    brand = ""; project = ""; deliverables = "1 video corto + 2 historias"; deliveryDate = ""; publishDate = ""; amount = ""; notes = ""; stage = "Por iniciar"
+                    status = "Campaña patrocinada guardada."
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("＋ Guardar campaña") }
+            Text(status, color = Purple, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+        }
+    }
+    Text("Seguimiento de campañas", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+    if (records.isEmpty()) {
+        Text("Todavía no hay campañas registradas. Las oportunidades comerciales pueden convertirse en campañas cuando exista un acuerdo confirmado.", color = Color.Gray, fontSize = 13.sp)
+    } else {
+        records.toList().asReversed().forEach { item ->
+            var itemMenu by remember(item.optString("id")) { mutableStateOf(false) }
+            Card(shape = RoundedCornerShape(14.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(item.optString("brand"), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    if (item.optString("project").isNotBlank()) Text("Proyecto: " + item.optString("project"), fontSize = 12.sp)
+                    Text("Entregables: " + item.optString("deliverables"), fontSize = 12.sp)
+                    if (item.optString("deliveryDate").isNotBlank()) Text("Entrega: " + item.optString("deliveryDate"), fontSize = 12.sp)
+                    if (item.optString("publishDate").isNotBlank()) Text("Publicación: " + item.optString("publishDate"), fontSize = 12.sp)
+                    Text("Importe: " + String.format(java.util.Locale("es", "MX"), "$%,.2f MXN", item.optDouble("amount", 0.0)), fontSize = 12.sp)
+                    if (item.optString("notes").isNotBlank()) Text("Notas: " + item.optString("notes"), fontSize = 12.sp)
+                    Box {
+                        OutlinedButton(onClick = { itemMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Estado: " + item.optString("stage", "Por iniciar")) }
+                        DropdownMenu(expanded = itemMenu, onDismissRequest = { itemMenu = false }) {
+                            (stages + "Cancelada").forEach { next ->
+                                DropdownMenuItem(text = { Text(next) }, onClick = {
+                                    val index = records.indexOfFirst { it.optString("id") == item.optString("id") }
+                                    if (index >= 0) {
+                                        records[index] = JSONObject(records[index].toString()).put("stage", next)
+                                        persist()
+                                    }
+                                    itemMenu = false
+                                })
+                            }
+                        }
+                    }
+                    TextButton(onClick = {
+                        records.removeAll { it.optString("id") == item.optString("id") }
+                        persist()
+                    }) { Text("Eliminar campaña") }
+                }
+            }
+        }
+    }
+    Text("Este centro organiza acuerdos y fechas; no envía publicaciones, facturas ni recordatorios externos automáticamente.", color = Color(0xFF8A4B00), fontSize = 12.sp)
 }
