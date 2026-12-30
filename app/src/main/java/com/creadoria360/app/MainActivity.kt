@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -393,6 +393,7 @@ fun VideoCreatorApp() {
                         "Presupuestos" -> ProjectBudgetPlanningScreen(context)
                         "Reportes" -> ReportCenterScreen(context)
                         "Respaldos" -> BackupCenterScreen(context)
+                        "Diagnóstico" -> DiagnosticsCenterScreen(context)
                         "Ajustes" -> SettingsScreen(context, savedProjects)
                     }
                 }
@@ -3158,6 +3159,68 @@ private fun BrandAgreementsScreen(context: Context) {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DiagnosticsCenterScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val diagnostics = remember(refresh) {
+        val checks = mutableListOf<Pair<String, String>>()
+        fun checkJson(label: String, key: String) {
+            val raw = prefs.getString(key, "[]") ?: "[]"
+            val valid = runCatching { JSONArray(raw); true }.getOrDefault(false)
+            checks.add(label to if (valid) "Correcto" else "Revisar formato")
+        }
+        checkJson("Proyectos guardados", PROJECTS_KEY)
+        checkJson("Historial de copias de proyectos", PROJECT_SNAPSHOTS_KEY)
+        checkJson("Ingresos", "publishing_income_records_v1")
+        checkJson("Gastos", "financial_expenses_v1")
+        checkJson("Presupuestos", "project_budgets_v1")
+        checkJson("Oportunidades comerciales", "commercial_opportunities_v1")
+        checkJson("Acuerdos de marca", "brand_agreements_v1")
+        checkJson("Cobros", "billing_receivables_v1")
+        val all = prefs.all
+        val estimatedBytes = all.entries.sumOf { (key, value) -> key.length * 2L + when (value) { is String -> value.length * 2L; is Set<*> -> value.sumOf { (it?.toString()?.length ?: 0) * 2L }; else -> 16L } }
+        val projects = readProjects(context).size
+        val issues = checks.count { it.second != "Correcto" }
+        Triple(checks, estimatedBytes, Pair(projects, issues))
+    }
+    val checks = diagnostics.first
+    val estimatedKb = diagnostics.second / 1024.0
+    val projectCount = diagnostics.third.first
+    val issueCount = diagnostics.third.second
+    ModuleHeader("🧰 Centro de seguridad y diagnóstico", "Revisa la integridad básica de los datos locales y consulta recomendaciones de mantenimiento.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Estado general", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(if (issueCount == 0) "No se detectaron errores de formato en los registros revisados." else "Se encontraron $issueCount registro(s) que necesitan revisión.", color = if (issueCount == 0) Color(0xFF237547) else Color(0xFFB3261E))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Proyectos guardados"); Text(projectCount.toString(), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Claves locales"); Text(prefs.all.size.toString(), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Tamaño aproximado de preferencias"); Text(String.format(java.util.Locale("es", "MX"), "%.1f KB", estimatedKb), fontWeight = FontWeight.Bold) }
+            Text("La estimación es orientativa y no representa el espacio total usado por la aplicación.", fontSize = 11.sp, color = Color.Gray)
+            OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("Volver a revisar") }
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Integridad de registros", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            checks.forEach { (name, result) ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(name, modifier = Modifier.weight(1f), fontSize = 13.sp)
+                    Text(result, color = if (result == "Correcto") Color(0xFF237547) else Color(0xFFB3261E), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text("Recomendaciones", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("• Guarda respaldos externos con regularidad.")
+            Text("• Mantén espacio libre en el teléfono para exportar y guardar archivos.")
+            Text("• Si un registro aparece con formato incorrecto, crea primero un respaldo y evita borrar datos manualmente.")
+            Text("• Este diagnóstico revisa formatos JSON seleccionados; no sustituye pruebas completas ni analiza el hardware, la red o los permisos del sistema.", color = Color(0xFF8A4B00), fontSize = 12.sp)
+        }
+    }
+}
 @Composable
 private fun BackupCenterScreen(context: Context) {
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
