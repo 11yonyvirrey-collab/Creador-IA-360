@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -386,6 +386,7 @@ fun VideoCreatorApp() {
                         "Kit de medios" -> CreatorMediaKitScreen(context)
                         "Patrocinios" -> SponsorshipCampaignsScreen(context)
                         "Negociación" -> BrandNegotiationAssistantScreen(context)
+                        "Contratos" -> BrandAgreementsScreen(context)
                         "Ajustes" -> SettingsScreen(context, savedProjects)
                     }
                 }
@@ -3022,6 +3023,132 @@ private fun BrandNegotiationAssistantScreen(context: Context) {
     }
     Text(status, color = Purple, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
     Text("Asistente de plantillas local: no envía mensajes automáticamente ni consulta ChatGPT, Gemini o datos externos. Revisa importes, fechas, derechos de uso y condiciones antes de enviar.", fontSize = 12.sp, color = Color(0xFF8A4B00))
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BrandAgreementsScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val agreements = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString("brand_agreements_v1", "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    val campaigns = remember {
+        runCatching {
+            val saved = JSONArray(prefs.getString("sponsorship_campaigns_v1", "[]") ?: "[]")
+            buildList { for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) } }
+        }.getOrDefault(emptyList())
+    }
+    fun persist() { val array = JSONArray(); agreements.forEach { array.put(it) }; prefs.edit().putString("brand_agreements_v1", array.toString()).apply() }
+    var brand by remember { mutableStateOf("") }
+    var project by remember { mutableStateOf("") }
+    var agreementType by remember { mutableStateOf("Colaboración patrocinada") }
+    var amount by remember { mutableStateOf("") }
+    var paymentTerms by remember { mutableStateOf("") }
+    var usageRights by remember { mutableStateOf("Uso orgánico en los canales acordados") }
+    var exclusivity by remember { mutableStateOf("Sin exclusividad") }
+    var deliverables by remember { mutableStateOf("") }
+    var deliveryDate by remember { mutableStateOf("") }
+    var paymentDate by remember { mutableStateOf("") }
+    var stage by remember { mutableStateOf("Borrador") }
+    var notes by remember { mutableStateOf("") }
+    var campaignMenu by remember { mutableStateOf(false) }
+    var stageMenu by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Registra las condiciones acordadas y lleva el control de cada documento.") }
+    val stages = listOf("Borrador", "En revisión", "Pendiente de firma", "Firmado", "En ejecución", "Completado", "Cancelado")
+    val active = agreements.count { it.optString("stage") !in listOf("Completado", "Cancelado") }
+    val signed = agreements.count { it.optString("stage") == "Firmado" || it.optString("stage") == "En ejecución" }
+    ModuleHeader("📄 Centro de contratos y acuerdos", "Organiza condiciones comerciales, entregables, derechos de uso, exclusividad, pagos y estado de cada acuerdo.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Resumen de acuerdos", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Registrados"); Text(agreements.size.toString(), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Activos"); Text(active.toString(), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Firmados / en ejecución"); Text(signed.toString(), fontWeight = FontWeight.Bold) }
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("Crear acuerdo", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            if (campaigns.isNotEmpty()) {
+                ExposedDropdownMenuBox(expanded = campaignMenu, onExpandedChange = { campaignMenu = !campaignMenu }) {
+                    OutlinedTextField(if (campaigns.isEmpty()) "Sin campañas" else "Tomar datos de una campaña existente", onValueChange = {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(), trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(campaignMenu) })
+                    ExposedDropdownMenu(expanded = campaignMenu, onDismissRequest = { campaignMenu = false }) {
+                        campaigns.forEach { item -> DropdownMenuItem(text = { Text(item.optString("brand", "Marca") + " · " + item.optString("project", "Proyecto")) }, onClick = {
+                            brand = item.optString("brand"); project = item.optString("project"); amount = item.optString("amount"); deliverables = item.optString("deliverables"); deliveryDate = item.optString("deliveryDate");
+                            notes = item.optString("notes"); campaignMenu = false; status = "Datos de campaña cargados. Completa las condiciones del acuerdo."
+                        }) }
+                    }
+                }
+            }
+            OutlinedTextField(brand, { brand = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Marca / patrocinador") }, singleLine = true)
+            OutlinedTextField(project, { project = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Proyecto o campaña") }, singleLine = true)
+            OutlinedTextField(agreementType, { agreementType = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Tipo de acuerdo") }, singleLine = true)
+            OutlinedTextField(amount, { amount = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Importe acordado (MXN)") }, singleLine = true)
+            OutlinedTextField(paymentTerms, { paymentTerms = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Forma y condiciones de pago") }, minLines = 2)
+            OutlinedTextField(usageRights, { usageRights = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Derechos de uso del contenido") }, minLines = 2)
+            OutlinedTextField(exclusivity, { exclusivity = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Exclusividad / restricciones") }, minLines = 2)
+            OutlinedTextField(deliverables, { deliverables = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Entregables y revisiones") }, minLines = 3)
+            OutlinedTextField(deliveryDate, { deliveryDate = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fecha de entrega (AAAA-MM-DD)") }, singleLine = true)
+            OutlinedTextField(paymentDate, { paymentDate = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fecha prevista de pago (AAAA-MM-DD)") }, singleLine = true)
+            ExposedDropdownMenuBox(expanded = stageMenu, onExpandedChange = { stageMenu = !stageMenu }) {
+                OutlinedTextField(stage, onValueChange = {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(), label = { Text("Estado del acuerdo") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(stageMenu) })
+                ExposedDropdownMenu(expanded = stageMenu, onDismissRequest = { stageMenu = false }) { stages.forEach { item -> DropdownMenuItem(text = { Text(item) }, onClick = { stage = item; stageMenu = false }) } }
+            }
+            OutlinedTextField(notes, { notes = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Notas, condiciones adicionales o enlace al documento") }, minLines = 3)
+            Button(onClick = {
+                val validAmount = amount.isBlank() || amount.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true
+                val validDelivery = deliveryDate.isBlank() || deliveryDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))
+                val validPayment = paymentDate.isBlank() || paymentDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))
+                if (brand.isBlank() || project.isBlank()) status = "Indica al menos la marca y el proyecto."
+                else if (!validAmount) status = "El importe debe ser un número válido igual o mayor que cero."
+                else if (!validDelivery || !validPayment) status = "Usa el formato de fecha AAAA-MM-DD o deja el campo vacío."
+                else {
+                    agreements.add(JSONObject().apply {
+                        put("id", java.util.UUID.randomUUID().toString()); put("brand", brand.trim()); put("project", project.trim()); put("agreementType", agreementType.trim())
+                        put("amount", amount.toDoubleOrNull() ?: 0.0); put("paymentTerms", paymentTerms.trim()); put("usageRights", usageRights.trim()); put("exclusivity", exclusivity.trim())
+                        put("deliverables", deliverables.trim()); put("deliveryDate", deliveryDate.trim()); put("paymentDate", paymentDate.trim()); put("stage", stage); put("notes", notes.trim())
+                        put("createdAt", System.currentTimeMillis())
+                    })
+                    persist(); brand = ""; project = ""; amount = ""; paymentTerms = ""; usageRights = "Uso orgánico en los canales acordados"; exclusivity = "Sin exclusividad"
+                    deliverables = ""; deliveryDate = ""; paymentDate = ""; stage = "Borrador"; notes = ""; status = "Acuerdo guardado en este dispositivo."
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Guardar acuerdo") }
+        }
+    }
+    Text(status, color = Purple, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+    agreements.forEach { agreement ->
+        Card(shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text(agreement.optString("brand") + " · " + agreement.optString("project"), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(agreement.optString("agreementType") + " · " + agreement.optString("stage"), color = Purple, fontWeight = FontWeight.SemiBold)
+                Text("Importe: $" + agreement.optDouble("amount", 0.0).toString() + " MXN")
+                Text("Entregables: " + agreement.optString("deliverables", "Pendientes de definir"))
+                Text("Pago: " + agreement.optString("paymentTerms", "Por definir"))
+                Text("Derechos de uso: " + agreement.optString("usageRights", "Por definir"))
+                Text("Exclusividad: " + agreement.optString("exclusivity", "Por definir"))
+                Text("Entrega: " + agreement.optString("deliveryDate", "Sin fecha") + " · Pago previsto: " + agreement.optString("paymentDate", "Sin fecha"))
+                if (agreement.optString("notes").isNotBlank()) Text("Notas: " + agreement.optString("notes"))
+                var editStageMenu by remember(agreement.optString("id")) { mutableStateOf(false) }
+                ExposedDropdownMenuBox(expanded = editStageMenu, onExpandedChange = { editStageMenu = !editStageMenu }) {
+                    OutlinedTextField(agreement.optString("stage"), onValueChange = {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(), label = { Text("Actualizar estado") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(editStageMenu) })
+                    ExposedDropdownMenu(expanded = editStageMenu, onDismissRequest = { editStageMenu = false }) { stages.forEach { next -> DropdownMenuItem(text = { Text(next) }, onClick = { agreement.put("stage", next); persist(); editStageMenu = false }) } }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = {
+                        val shareText = "ACUERDO — " + agreement.optString("brand") + "\nProyecto: " + agreement.optString("project") + "\nTipo: " + agreement.optString("agreementType") + "\nImporte: $" + agreement.optDouble("amount", 0.0) + " MXN\nPago: " + agreement.optString("paymentTerms") + "\nDerechos: " + agreement.optString("usageRights") + "\nExclusividad: " + agreement.optString("exclusivity") + "\nEntregables: " + agreement.optString("deliverables") + "\nEntrega: " + agreement.optString("deliveryDate") + "\nPago previsto: " + agreement.optString("paymentDate") + "\nEstado: " + agreement.optString("stage") + "\nNotas: " + agreement.optString("notes")
+                        val share = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, shareText) }; context.startActivity(Intent.createChooser(share, "Compartir resumen del acuerdo"))
+                    }) { Text("Compartir resumen") }
+                    TextButton(onClick = { agreements.removeAll { it.optString("id") == agreement.optString("id") }; persist(); status = "Acuerdo eliminado del registro local." }) { Text("Eliminar") }
+                }
+            }
+        }
+    }
+    Text("Este registro es una herramienta de organización, no un contrato legal ni firma electrónica. Adjunta o conserva el documento firmado original y valida las condiciones con asesoría profesional cuando corresponda. Los estados no verifican firmas ni pagos.", color = Color(0xFF8A4B00), fontSize = 12.sp)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
