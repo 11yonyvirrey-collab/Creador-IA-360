@@ -414,6 +414,7 @@ private fun CineStudioScreen() {
     var postProductionPlan by remember { mutableStateOf(prefs.getString("cine_postproduction_plan_v1", "") ?: "") }
     var soundDesignPlan by remember { mutableStateOf(prefs.getString("cine_sound_design_plan_v1", "") ?: "") }
     var voiceDubbingPlan by remember { mutableStateOf(prefs.getString("cine_voice_dubbing_plan_v1", "") ?: "") }
+    var musicScorePlan by remember { mutableStateOf(prefs.getString("cine_music_score_plan_v1", "") ?: "") }
     var resourcePlan by remember { mutableStateOf(prefs.getString("cine_resource_plan_v1", "") ?: "") }
     var freeAlternatives by remember { mutableStateOf(prefs.getString("cine_free_alternatives_v1", "Priorizar locaciones públicas permitidas, luz natural, equipo prestado, herramientas gratuitas y talento voluntario con acuerdos claros.") ?: "") }
     var result by remember { mutableStateOf(prefs.getString("cine_outline", "") ?: "") }
@@ -475,7 +476,7 @@ private fun CineStudioScreen() {
                     put("masterBible", masterBible); put("continuityNotes", continuityNotes)
                     put("episodeFocus", episodeFocus); put("productionPlan", productionPlan); put("shootingCalendar", shootingCalendar)
                     put("budgetLimit", budgetLimit); put("expenseLog", expenseLog); put("sceneBudgetEstimate", sceneBudgetEstimate)
-                    put("resourcePlan", resourcePlan); put("freeAlternatives", freeAlternatives); put("castingPlan", castingPlan); put("directorLog", directorLog); put("postProductionPlan", postProductionPlan); put("soundDesignPlan", soundDesignPlan); put("voiceDubbingPlan", voiceDubbingPlan)
+                    put("resourcePlan", resourcePlan); put("freeAlternatives", freeAlternatives); put("castingPlan", castingPlan); put("directorLog", directorLog); put("postProductionPlan", postProductionPlan); put("soundDesignPlan", soundDesignPlan); put("voiceDubbingPlan", voiceDubbingPlan); put("musicScorePlan", musicScorePlan); put("musicScorePlan", musicScorePlan)
                     put("outline", result); put("ideas", ideas)
                     put("artifacts", JSONObject().apply { artifacts.forEach { (key, value) -> put(key, value) } })
                     put("stageProgress", JSONObject().apply { productionStages.forEach { put(it, completedStages[it] == true) } })
@@ -509,6 +510,7 @@ private fun CineStudioScreen() {
                 postProductionPlan = backup.optString("postProductionPlan", "")
                 soundDesignPlan = backup.optString("soundDesignPlan", "")
                 voiceDubbingPlan = backup.optString("voiceDubbingPlan", "")
+                musicScorePlan = backup.optString("musicScorePlan", "")
                 resourcePlan = backup.optString("resourcePlan", ""); freeAlternatives = backup.optString("freeAlternatives", "")
                 result = backup.optString("outline", ""); ideas = backup.optString("ideas", "")
                 artifacts.clear()
@@ -540,6 +542,7 @@ private fun CineStudioScreen() {
             .putString("cine_postproduction_plan_v1", postProductionPlan)
             .putString("cine_sound_design_plan_v1", soundDesignPlan)
             .putString("cine_voice_dubbing_plan_v1", voiceDubbingPlan)
+            .putString("cine_music_score_plan_v1", musicScorePlan)
             .putString("cine_resource_plan_v1", resourcePlan).putString("cine_free_alternatives_v1", freeAlternatives)
             .putString("cine_outline", result)
             .putString("cine_artifacts_v1", JSONObject().apply {
@@ -596,6 +599,7 @@ private fun CineStudioScreen() {
         postProductionPlan = data.optString("postProductionPlan", "")
         soundDesignPlan = data.optString("soundDesignPlan", "")
         voiceDubbingPlan = data.optString("voiceDubbingPlan", "")
+        musicScorePlan = data.optString("musicScorePlan", "")
         resourcePlan = data.optString("resourcePlan", ""); freeAlternatives = data.optString("freeAlternatives", "")
         result = data.optString("outline", "")
         ideas = data.optString("ideas", "")
@@ -651,6 +655,7 @@ private fun CineStudioScreen() {
             "PLAN DE POSTPRODUCCIÓN Y MONTAJE", postProductionPlan,
             "DISEÑO DE SONIDO Y EFECTOS VISUALES", soundDesignPlan,
             "ESTUDIO DE VOCES Y DOBLAJE IA", voiceDubbingPlan,
+            "ESTUDIO DE MÚSICA CINEMATOGRÁFICA", musicScorePlan,
             "RECURSOS Y MATERIALES", resourcePlan,
             "ALTERNATIVAS GRATUITAS", freeAlternatives,
             "",
@@ -774,6 +779,9 @@ private fun CineStudioScreen() {
             Text("Estudio de voces y doblaje IA", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             Text("Prepara biblia vocal, diálogos, dirección y hojas de doblaje. No sintetiza ni clona voces, no graba ni sincroniza audio o video.", fontSize = 12.sp, color = Color.Gray)
             OutlinedTextField(voiceDubbingPlan, { voiceDubbingPlan = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 6, label = { Text("Personajes, voces, diálogos y doblaje") }, placeholder = { Text("Personaje ficticio / intérprete si está confirmado / español mexicano o variante / tono y timbre / intención y ritmo / diálogo exacto / escena / timecode si existe / pausas y sincronía / tomas / micrófono y sala / consentimiento y licencia / estado y pendientes…") })
+            Text("Estudio de música cinematográfica IA", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text("Diseña bandas sonoras, temas y cues musicales. Prepara partituras e indicaciones; todavía no compone, interpreta, genera ni mezcla archivos de audio.", fontSize = 12.sp, color = Color.Gray)
+            OutlinedTextField(musicScorePlan, { musicScorePlan = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 6, label = { Text("Banda sonora, temas y cues por escena") }, placeholder = { Text("Escena / personaje o motivo / emoción / tempo aproximado / instrumentos / estilo original / entrada y salida si se conocen / silencio o transición / fuente y licencia / estado y pendientes…") })
             Text("Calendario de rodaje por jornadas", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             OutlinedTextField(shootingCalendar, { shootingCalendar = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 5, label = { Text("Plan diario y horarios") }, placeholder = { Text("Día 1: escenas, locación, llamado, elenco, pausas, traslados y cierre…") })
             Text("Presupuesto y control de recursos", fontWeight = FontWeight.Bold, fontSize = 17.sp)
@@ -796,7 +804,7 @@ private fun CineStudioScreen() {
                 OutlinedTextField(aiTask.title, {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(),
                     label = { Text("Qué quieres desarrollar") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(aiTaskMenu) })
                 ExposedDropdownMenu(expanded = aiTaskMenu, onDismissRequest = { aiTaskMenu = false }) {
-                    listOf(AiTask.SERIES, AiTask.EPISODE_OUTLINE, AiTask.SCENE_BREAKDOWN, AiTask.PROJECT_BIBLE, AiTask.CHARACTERS, AiTask.CHARACTER_SHEETS, AiTask.STORYBOARD, AiTask.IMAGE_PROMPTS, AiTask.VIDEO_PROMPTS, AiTask.PRODUCTION_PLAN, AiTask.SHOOTING_CALENDAR, AiTask.SCENE_BUDGET, AiTask.CASTING_PLAN, AiTask.DIRECTOR_LOG, AiTask.POST_PRODUCTION, AiTask.SOUND_VFX, AiTask.VOICE_DUBBING, AiTask.DIRECTOR_REVIEW).forEach { option ->
+                    listOf(AiTask.SERIES, AiTask.EPISODE_OUTLINE, AiTask.SCENE_BREAKDOWN, AiTask.PROJECT_BIBLE, AiTask.CHARACTERS, AiTask.CHARACTER_SHEETS, AiTask.STORYBOARD, AiTask.IMAGE_PROMPTS, AiTask.VIDEO_PROMPTS, AiTask.PRODUCTION_PLAN, AiTask.SHOOTING_CALENDAR, AiTask.SCENE_BUDGET, AiTask.CASTING_PLAN, AiTask.DIRECTOR_LOG, AiTask.POST_PRODUCTION, AiTask.SOUND_VFX, AiTask.VOICE_DUBBING, AiTask.MUSIC_SCORE, AiTask.DIRECTOR_REVIEW).forEach { option ->
                         DropdownMenuItem(text = { Text(option.title) }, onClick = { aiTask = option; aiTaskMenu = false })
                     }
                 }
@@ -829,6 +837,7 @@ private fun CineStudioScreen() {
                             PLAN DE POSTPRODUCCIÓN EXISTENTE: $postProductionPlan
                             DISEÑO DE SONIDO Y EFECTOS VISUALES EXISTENTE: $soundDesignPlan
                             ESTUDIO DE VOCES Y DOBLAJE IA EXISTENTE: $voiceDubbingPlan
+                            ESTUDIO DE MÚSICA CINEMATOGRÁFICA EXISTENTE: $musicScorePlan
                             PRESUPUESTO Y GASTOS REGISTRADOS: límite $budgetLimit MXN; gastos $expenseLog
                             ESTIMACIÓN DE COSTOS POR ESCENA EXISTENTE: $sceneBudgetEstimate
                             INSTRUCCIÓN: respeta el canon y el registro; si detectas contradicciones, enuméralas y propone cómo resolverlas sin modificar datos silenciosamente.
@@ -849,6 +858,7 @@ private fun CineStudioScreen() {
                             AiTask.POST_PRODUCTION -> postProductionPlan = result
                             AiTask.SOUND_VFX -> soundDesignPlan = result
                             AiTask.VOICE_DUBBING -> voiceDubbingPlan = result
+                            AiTask.MUSIC_SCORE -> musicScorePlan = result
                             else -> Unit
                         }
                         artifacts[aiTask.name] = result
