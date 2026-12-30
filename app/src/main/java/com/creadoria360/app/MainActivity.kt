@@ -1602,11 +1602,37 @@ private fun PublishScreen(context: Context) {
     }
     Card(shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val totalItems = contentPipeline.size
+            val finishedItems = contentPipeline.count { it.optString("stage") == "Publicado" }
+            val totalTasks = workTasks.size
+            val completedTasks = workTasks.count { it.optString("status") == "Terminada" }
+            val blockedTasks = workTasks.count { it.optString("status") == "Bloqueada" || it.optString("blocker").isNotBlank() && it.optString("status") != "Terminada" }
+            val activeTasks = workTasks.count { it.optString("status") == "En curso" }
+            val completion = if (totalTasks == 0) 0 else (completedTasks * 100 / totalTasks)
+            Text("Panel de avance general", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Contenido: $totalItems pieza(s) · $finishedItems publicada(s)")
+            Text("Tareas: $totalTasks · $completedTasks terminada(s) · $activeTasks en curso · $blockedTasks bloqueada(s)")
+            Text("Avance de tareas verificadas: $completion%")
+            LinearProgressIndicator(progress = { if (totalTasks == 0) 0f else completedTasks.toFloat() / totalTasks.toFloat() }, modifier = Modifier.fillMaxWidth())
+            Text("El porcentaje solo cuenta tareas que marcaste como terminadas; las piezas publicadas se cuentan por separado.", fontSize = 11.sp, color = Color.Gray)
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Lista operativa, entregables y bloqueos", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             Text("Convierte el plan en acciones concretas y registra qué impide avanzar.", fontSize = 12.sp, color = Color.Gray)
             OutlinedTextField(workTaskTitle, { workTaskTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Tarea concreta") }, singleLine = true)
             OutlinedTextField(workTaskDeliverable, { workTaskDeliverable = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Entregable o criterio de terminado") }, minLines = 2)
             OutlinedTextField(workTaskBlocker, { workTaskBlocker = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Bloqueo o dependencia (opcional)") }, minLines = 2)
+            var newPriorityMenu by remember { mutableStateOf(false) }
+            Box(Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { newPriorityMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Prioridad de la tarea: $workTaskPriority") }
+                DropdownMenu(expanded = newPriorityMenu, onDismissRequest = { newPriorityMenu = false }) {
+                    listOf("Alta", "Normal", "Baja").forEach { value ->
+                        DropdownMenuItem(text = { Text(value) }, onClick = { workTaskPriority = value; newPriorityMenu = false })
+                    }
+                }
+            }
             Button(onClick = {
                 if (workTaskTitle.isBlank()) {
                     status = "Escribe una tarea antes de guardarla."
@@ -1626,10 +1652,11 @@ private fun PublishScreen(context: Context) {
             }, modifier = Modifier.fillMaxWidth()) { Text("Añadir tarea operativa") }
             Text("Seguimiento · ${workTasks.size} tarea(s)", fontWeight = FontWeight.SemiBold)
             if (workTasks.isEmpty()) Text("No hay tareas operativas registradas.", fontSize = 12.sp, color = Color.Gray)
-            workTasks.toList().asReversed().forEach { taskItem ->
+            workTasks.toList().sortedWith(compareBy<JSONObject> { if (it.optString("status") == "Bloqueada" || it.optString("blocker").isNotBlank() && it.optString("status") != "Terminada") 0 else 1 }.thenBy { when (it.optString("priority")) { "Alta" -> 0; "Normal" -> 1; else -> 2 } }).forEach { taskItem ->
                 Card(colors = CardDefaults.cardColors(containerColor = SurfaceBg), shape = RoundedCornerShape(10.dp)) {
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(taskItem.optString("title"), fontWeight = FontWeight.SemiBold)
+                        Text("Prioridad: ${taskItem.optString("priority", "Normal")}", fontSize = 11.sp, color = if (taskItem.optString("priority") == "Alta") Color(0xFF9C3B20) else Color.Gray)
                         if (taskItem.optString("deliverable").isNotBlank()) Text("Entregable: ${taskItem.optString("deliverable")}", fontSize = 12.sp)
                         if (taskItem.optString("blocker").isNotBlank()) Text("Bloqueo: ${taskItem.optString("blocker")}", fontSize = 12.sp, color = Color(0xFF8A4B00))
                         var taskStatusMenu by remember(taskItem.optString("id")) { mutableStateOf(false) }
