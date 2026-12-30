@@ -480,7 +480,7 @@ private fun CineStudioScreen() {
                 OutlinedTextField(aiTask.title, {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(),
                     label = { Text("Qué quieres desarrollar") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(aiTaskMenu) })
                 ExposedDropdownMenu(expanded = aiTaskMenu, onDismissRequest = { aiTaskMenu = false }) {
-                    listOf(AiTask.SERIES, AiTask.PROJECT_BIBLE, AiTask.CHARACTERS, AiTask.STORYBOARD, AiTask.IMAGE_PROMPTS, AiTask.VIDEO_PROMPTS, AiTask.PRODUCTION_PLAN, AiTask.DIRECTOR_REVIEW).forEach { option ->
+                    listOf(AiTask.SERIES, AiTask.EPISODE_OUTLINE, AiTask.SCENE_BREAKDOWN, AiTask.PROJECT_BIBLE, AiTask.CHARACTERS, AiTask.CHARACTER_SHEETS, AiTask.STORYBOARD, AiTask.IMAGE_PROMPTS, AiTask.VIDEO_PROMPTS, AiTask.PRODUCTION_PLAN, AiTask.DIRECTOR_REVIEW).forEach { option ->
                         DropdownMenuItem(text = { Text(option.title) }, onClick = { aiTask = option; aiTaskMenu = false })
                     }
                 }
@@ -512,6 +512,12 @@ private fun CineStudioScreen() {
                         """.trimIndent()
                         val output = AiOrchestrator.execute(aiEngine, aiBackendUrl, aiTask, requestText, accessToken = aiBackendToken)
                         result = output.result.text
+                        when (aiTask) {
+                            AiTask.PROJECT_BIBLE -> masterBible = result
+                            AiTask.CHARACTERS, AiTask.CHARACTER_SHEETS -> characters = result
+                            AiTask.SCENE_BREAKDOWN -> continuityNotes = (continuityNotes + "\n\n" + "DESGLOSE DE ESCENAS:\n" + result).trim()
+                            else -> Unit
+                        }
                         artifacts[aiTask.name] = result
                         persist()
                         aiStatus = "Resultado preparado por ${output.result.engine.label}. ${output.result.note}"
