@@ -408,6 +408,7 @@ private fun CineStudioScreen() {
     var shootingCalendar by remember { mutableStateOf(prefs.getString("cine_shooting_calendar_v1", "") ?: "") }
     var budgetLimit by remember { mutableStateOf(prefs.getString("cine_budget_limit_v1", "0") ?: "0") }
     var expenseLog by remember { mutableStateOf(prefs.getString("cine_expense_log_v1", "") ?: "") }
+    var sceneBudgetEstimate by remember { mutableStateOf(prefs.getString("cine_scene_budget_estimate_v1", "") ?: "") }
     var resourcePlan by remember { mutableStateOf(prefs.getString("cine_resource_plan_v1", "") ?: "") }
     var freeAlternatives by remember { mutableStateOf(prefs.getString("cine_free_alternatives_v1", "Priorizar locaciones públicas permitidas, luz natural, equipo prestado, herramientas gratuitas y talento voluntario con acuerdos claros.") ?: "") }
     var result by remember { mutableStateOf(prefs.getString("cine_outline", "") ?: "") }
@@ -468,8 +469,8 @@ private fun CineStudioScreen() {
                     put("episodes", episodes); put("premise", premise); put("characters", characters)
                     put("masterBible", masterBible); put("continuityNotes", continuityNotes)
                     put("episodeFocus", episodeFocus); put("productionPlan", productionPlan); put("shootingCalendar", shootingCalendar)
-                    put("budgetLimit", budgetLimit); put("expenseLog", expenseLog)
-                    put("resourcePlan", resourcePlan); put("freeAlternatives", freeAlternatives)
+                    put("budgetLimit", budgetLimit); put("expenseLog", expenseLog); put("sceneBudgetEstimate", sceneBudgetEstimate)
+                    put("resourcePlan", resourcePlan); put("freeAlternatives", freeAlternatives); put("sceneBudgetEstimate", sceneBudgetEstimate)
                     put("outline", result); put("ideas", ideas)
                     put("artifacts", JSONObject().apply { artifacts.forEach { (key, value) -> put(key, value) } })
                     put("stageProgress", JSONObject().apply { productionStages.forEach { put(it, completedStages[it] == true) } })
@@ -497,6 +498,7 @@ private fun CineStudioScreen() {
                 episodeFocus = backup.optString("episodeFocus", ""); productionPlan = backup.optString("productionPlan", "")
                 shootingCalendar = backup.optString("shootingCalendar", "")
                 budgetLimit = backup.optString("budgetLimit", "0"); expenseLog = backup.optString("expenseLog", "")
+                sceneBudgetEstimate = backup.optString("sceneBudgetEstimate", "")
                 resourcePlan = backup.optString("resourcePlan", ""); freeAlternatives = backup.optString("freeAlternatives", "")
                 result = backup.optString("outline", ""); ideas = backup.optString("ideas", "")
                 artifacts.clear()
@@ -522,6 +524,7 @@ private fun CineStudioScreen() {
             .putString("cine_episode_focus_v1", episodeFocus)
             .putString("cine_shooting_plan_v1", productionPlan).putString("cine_shooting_calendar_v1", shootingCalendar)
             .putString("cine_budget_limit_v1", budgetLimit).putString("cine_expense_log_v1", expenseLog)
+            .putString("cine_scene_budget_estimate_v1", sceneBudgetEstimate)
             .putString("cine_resource_plan_v1", resourcePlan).putString("cine_free_alternatives_v1", freeAlternatives)
             .putString("cine_outline", result)
             .putString("cine_artifacts_v1", JSONObject().apply {
@@ -572,6 +575,7 @@ private fun CineStudioScreen() {
         continuityNotes = data.optString("continuityNotes", ""); episodeFocus = data.optString("episodeFocus", "")
         productionPlan = data.optString("productionPlan", ""); shootingCalendar = data.optString("shootingCalendar", "")
         budgetLimit = data.optString("budgetLimit", "0"); expenseLog = data.optString("expenseLog", "")
+        sceneBudgetEstimate = data.optString("sceneBudgetEstimate", "")
         resourcePlan = data.optString("resourcePlan", ""); freeAlternatives = data.optString("freeAlternatives", "")
         result = data.optString("outline", "")
         ideas = data.optString("ideas", "")
@@ -621,6 +625,7 @@ private fun CineStudioScreen() {
             "",
             "PRESUPUESTO MÁXIMO (MXN)", budgetLimit,
             "REGISTRO DE GASTOS (MXN)", expenseLog,
+            "ESTIMACIÓN DE COSTOS POR ESCENA", sceneBudgetEstimate,
             "RECURSOS Y MATERIALES", resourcePlan,
             "ALTERNATIVAS GRATUITAS", freeAlternatives,
             "",
@@ -737,6 +742,8 @@ private fun CineStudioScreen() {
             Text("Controla los costos en pesos mexicanos. Escribe cada gasto en una línea con este formato: concepto | cantidad. Ejemplo: transporte | 150", fontSize = 12.sp, color = Color.Gray)
             OutlinedTextField(budgetLimit, { budgetLimit = it; persist() }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Presupuesto máximo (MXN)") })
             OutlinedTextField(expenseLog, { expenseLog = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Registro de gastos: concepto | MXN") }, placeholder = { Text("Transporte | 150\nUtilería | 80\nAlimentos | 0") })
+            Text("Estimación de costos por escena", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            OutlinedTextField(sceneBudgetEstimate, { sceneBudgetEstimate = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 5, label = { Text("Desglose estimado por escena y jornada") }, placeholder = { Text("Escena 1: transporte, alimentación, locación, utilería, equipo…\nAnota también cotizaciones confirmadas y pendientes.") })
             val spentTotal = expenseLog.lines().sumOf { line ->
                 line.substringAfterLast("|", "").trim().replace(",", ".").toDoubleOrNull()?.takeIf { it >= 0 } ?: 0.0
             }
@@ -751,7 +758,7 @@ private fun CineStudioScreen() {
                 OutlinedTextField(aiTask.title, {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(),
                     label = { Text("Qué quieres desarrollar") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(aiTaskMenu) })
                 ExposedDropdownMenu(expanded = aiTaskMenu, onDismissRequest = { aiTaskMenu = false }) {
-                    listOf(AiTask.SERIES, AiTask.EPISODE_OUTLINE, AiTask.SCENE_BREAKDOWN, AiTask.PROJECT_BIBLE, AiTask.CHARACTERS, AiTask.CHARACTER_SHEETS, AiTask.STORYBOARD, AiTask.IMAGE_PROMPTS, AiTask.VIDEO_PROMPTS, AiTask.PRODUCTION_PLAN, AiTask.SHOOTING_CALENDAR, AiTask.DIRECTOR_REVIEW).forEach { option ->
+                    listOf(AiTask.SERIES, AiTask.EPISODE_OUTLINE, AiTask.SCENE_BREAKDOWN, AiTask.PROJECT_BIBLE, AiTask.CHARACTERS, AiTask.CHARACTER_SHEETS, AiTask.STORYBOARD, AiTask.IMAGE_PROMPTS, AiTask.VIDEO_PROMPTS, AiTask.PRODUCTION_PLAN, AiTask.SHOOTING_CALENDAR, AiTask.SCENE_BUDGET, AiTask.DIRECTOR_REVIEW).forEach { option ->
                         DropdownMenuItem(text = { Text(option.title) }, onClick = { aiTask = option; aiTaskMenu = false })
                     }
                 }
@@ -779,6 +786,8 @@ private fun CineStudioScreen() {
                             EPISODIO O SECUENCIA ACTUAL: $episodeFocus
                             PLAN DE RODAJE EXISTENTE: $productionPlan
                             CALENDARIO DE RODAJE EXISTENTE: $shootingCalendar
+                            PRESUPUESTO Y GASTOS REGISTRADOS: límite $budgetLimit MXN; gastos $expenseLog
+                            ESTIMACIÓN DE COSTOS POR ESCENA EXISTENTE: $sceneBudgetEstimate
                             INSTRUCCIÓN: respeta el canon y el registro; si detectas contradicciones, enuméralas y propone cómo resolverlas sin modificar datos silenciosamente.
                             $directorContext
                             Desarrolla esta solicitud como parte de una producción audiovisual coherente. No sobrescribas ni contradigas decisiones previas sin señalarlo.
@@ -791,6 +800,7 @@ private fun CineStudioScreen() {
                             AiTask.SCENE_BREAKDOWN -> continuityNotes = (continuityNotes + "\n\n" + "DESGLOSE DE ESCENAS:\n" + result).trim()
                             AiTask.PRODUCTION_PLAN -> productionPlan = result
                             AiTask.SHOOTING_CALENDAR -> shootingCalendar = result
+                            AiTask.SCENE_BUDGET -> sceneBudgetEstimate = result
                             else -> Unit
                         }
                         artifacts[aiTask.name] = result
