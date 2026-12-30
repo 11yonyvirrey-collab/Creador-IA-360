@@ -1,6 +1,9 @@
 package com.creadoria360.app
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import java.security.MessageDigest
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -806,6 +809,7 @@ private fun SettingsScreen(context: Context) {
             Text("La aplicación no puede actualizarse a sí misma silenciosamente. Las nuevas versiones se revisarán y se instalarán con tu autorización.", fontSize = 12.sp, color = Color.Gray)
         }
     }
+    SigningIdentityCard(context)
 }
 
 @Composable
@@ -813,5 +817,58 @@ private fun SettingSwitch(title: String, checked: Boolean, onChange: (Boolean) -
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
         Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+
+@Composable
+private fun SigningIdentityCard(context: Context) {
+    val identity = remember {
+        runCatching {
+            val pm = context.packageManager
+            val info = if (Build.VERSION.SDK_INT >= 33) {
+                pm.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            }
+            val signers = if (Build.VERSION.SDK_INT >= 28) {
+                info.signingInfo?.apkContentsSigners
+            } else {
+                @Suppress("DEPRECATION")
+                info.signatures
+            }
+            val fingerprints = signers?.map { signature ->
+                MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
+                    .joinToString(":") { byte -> "%02X".format(byte) }
+            }.orEmpty()
+            val versionCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else {
+                @Suppress("DEPRECATION")
+                info.versionCode.toLong()
+            }
+            Triple("${info.versionName ?: "Desconocida"} (code $versionCode)", fingerprints.joinToString("\n"), context.packageName)
+        }.getOrElse { Triple("No disponible", "No se pudo leer el certificado de esta instalación.", context.packageName) }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("🔐 Respaldo y seguridad", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Identidad de esta instalación", fontWeight = FontWeight.SemiBold)
+            Text("Paquete Android", fontSize = 11.sp, color = Color.Gray)
+            Text(identity.third, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text("Versión instalada", fontSize = 11.sp, color = Color.Gray)
+            Text(identity.first, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text("Huella digital SHA-256 del certificado", fontSize = 11.sp, color = Color.Gray)
+            Text(identity.second.ifBlank { "El sistema no devolvió un certificado de firma." }, fontSize = 11.sp, lineHeight = 16.sp)
+            OutlinedButton(onClick = {
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "Identidad de firma — Creador IA 360")
+                    putExtra(Intent.EXTRA_TEXT, "Paquete: ${identity.third}\nVersión: ${identity.first}\nSHA-256:\n${identity.second}")
+                }
+                context.startActivity(Intent.createChooser(share, "Guardar o compartir identidad pública"))
+            }, modifier = Modifier.fillMaxWidth()) { Text("Compartir / guardar huella digital") }
+            Text("Esta huella es pública y permite comparar certificados; no recupera la clave privada. El keystore original debe conservarse cifrado fuera del teléfono y del repositorio.", fontSize = 12.sp, color = Color(0xFF8A4B00))
+            Text("Documentación: repositorio / signing / RESGUARDO_FACIL.md", fontSize = 11.sp, color = Color.Gray)
+        }
     }
 }
