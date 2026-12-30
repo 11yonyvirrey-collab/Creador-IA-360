@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -391,6 +391,7 @@ fun VideoCreatorApp() {
                         "Finanzas" -> FinancialAnalysisScreen(context)
                         "Rentabilidad" -> ProjectProfitabilityScreen(context)
                         "Presupuestos" -> ProjectBudgetPlanningScreen(context)
+                        "Reportes" -> ReportCenterScreen(context)
                         "Ajustes" -> SettingsScreen(context, savedProjects)
                     }
                 }
@@ -3156,6 +3157,78 @@ private fun BrandAgreementsScreen(context: Context) {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReportCenterScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    fun readArray(key: String): List<JSONObject> = runCatching {
+        val array = JSONArray(prefs.getString(key, "[]") ?: "[]")
+        buildList { for (i in 0 until array.length()) array.optJSONObject(i)?.let { add(JSONObject(it.toString())) } }
+    }.getOrDefault(emptyList())
+    val incomes = remember { readArray("publishing_income_records_v1") }
+    val expenses = remember { readArray("financial_expenses_v1") }
+    val budgets = remember { readArray("project_budgets_v1") }
+    val projects = remember { readProjects(context) }
+    var pendingCsv by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("") }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(pendingCsv.toByteArray(Charsets.UTF_8)) }
+                    ?: throw IllegalStateException("No se pudo abrir el archivo")
+            }.onSuccess { status = "Reporte CSV guardado correctamente."; Toast.makeText(context, "Reporte exportado", Toast.LENGTH_SHORT).show() }
+             .onFailure { status = "No se pudo guardar el reporte. Inténtalo de nuevo." }
+        }
+    }
+    fun csvCell(value: String): String = "\"" + value.replace("\"", "\"\"").replace("\r", " ").replace("\n", " ") + "\""
+    fun buildReport(): String {
+        val lines = mutableListOf("Tipo,Proyecto,Concepto,Fecha,Estado,Importe MXN,Notas")
+        incomes.forEach { item ->
+            lines.add(listOf("Ingreso", item.optString("project"), item.optString("source"), item.optString("date"), item.optString("status"), item.optDouble("amount", 0.0).toString(), item.optString("notes")).joinToString(",") { csvCell(it) })
+        }
+        expenses.forEach { item ->
+            lines.add(listOf("Gasto", item.optString("project"), item.optString("category"), item.optString("date"), "Registrado", item.optDouble("amount", 0.0).toString(), item.optString("notes")).joinToString(",") { csvCell(it) })
+        }
+        budgets.forEach { item ->
+            lines.add(listOf("Presupuesto", item.optString("project"), "Límite asignado", item.optString("startDate") + if (item.optString("endDate").isNotBlank()) " a " + item.optString("endDate") else "", "Planificado", item.optDouble("amount", 0.0).toString(), item.optString("notes")).joinToString(",") { csvCell(it) })
+        }
+        lines.add("")
+        lines.add(listOf("Resumen", "Total", "Ingresos cobrados", "", "", incomes.filter { it.optString("status") == "Cobrado" }.sumOf { it.optDouble("amount", 0.0).coerceAtLeast(0.0) }.toString(), "").joinToString(",") { csvCell(it) })
+        lines.add(listOf("Resumen", "Total", "Ingresos pendientes", "", "", incomes.filter { it.optString("status") == "Pendiente" }.sumOf { it.optDouble("amount", 0.0).coerceAtLeast(0.0) }.toString(), "").joinToString(",") { csvCell(it) })
+        lines.add(listOf("Resumen", "Total", "Ingresos estimados", "", "", incomes.filter { it.optString("status") == "Estimado" }.sumOf { it.optDouble("amount", 0.0).coerceAtLeast(0.0) }.toString(), "").joinToString(",") { csvCell(it) })
+        lines.add(listOf("Resumen", "Total", "Gastos registrados", "", "", expenses.sumOf { it.optDouble("amount", 0.0).coerceAtLeast(0.0) }.toString(), "").joinToString(",") { csvCell(it) })
+        lines.add(listOf("Resumen", "Total", "Presupuestos asignados", "", "", budgets.sumOf { it.optDouble("amount", 0.0).coerceAtLeast(0.0) }.toString(), "").joinToString(",") { csvCell(it) })
+        return "\uFEFF" + lines.joinToString("\n")
+    }
+    val collected = incomes.filter { it.optString("status") == "Cobrado" }.sumOf { it.optDouble("amount", 0.0).coerceAtLeast(0.0) }
+    val pending = incomes.filter { it.optString("status") == "Pendiente" }.sumOf { it.optDouble("amount", 0.0).coerceAtLeast(0.0) }
+    val estimated = incomes.filter { it.optString("status") == "Estimado" }.sumOf { it.optDouble("amount", 0.0).coerceAtLeast(0.0) }
+    val spent = expenses.sumOf { it.optDouble("amount", 0.0).coerceAtLeast(0.0) }
+    val budgetTotal = budgets.sumOf { it.optDouble("amount", 0.0).coerceAtLeast(0.0) }
+    fun money(value: Double) = String.format(java.util.Locale("es", "MX"), "$%,.2f MXN", value)
+    ModuleHeader("📑 Centro de reportes", "Concentra tus movimientos y planes en un informe descargable para revisar o compartir.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("Resumen general", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Proyectos guardados"); Text(projects.size.toString(), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Ingresos cobrados"); Text(money(collected), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Ingresos pendientes"); Text(money(pending)) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Ingresos estimados"); Text(money(estimated)) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Gastos registrados"); Text(money(spent)) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Presupuestos asignados"); Text(money(budgetTotal)) }
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Resultado cobrado menos gastos", fontWeight = FontWeight.Bold); Text(money(collected - spent), fontWeight = FontWeight.Bold, color = if (collected >= spent) Color(0xFF237547) else Color(0xFFB3261E)) }
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Exportar informe", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("El archivo incluye ingresos, gastos, presupuestos y un resumen de totales. Puedes abrirlo en Excel o Google Sheets.", fontSize = 13.sp, color = Color.Gray)
+            Button(onClick = { pendingCsv = buildReport(); exportLauncher.launch("Creador_IA_360_reporte.csv") }, modifier = Modifier.fillMaxWidth()) { Text("Exportar reporte CSV") }
+            if (status.isNotBlank()) Text(status, fontSize = 12.sp, color = if (status.startsWith("No se pudo")) Color(0xFFB3261E) else Color(0xFF237547))
+        }
+    }
+    Text("Los reportes se generan a partir de los datos locales disponibles en el momento de exportar. Exportar no modifica ni elimina proyectos, ingresos, gastos ni presupuestos.", color = Color(0xFF8A4B00), fontSize = 12.sp)
+}
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProjectBudgetPlanningScreen(context: Context) {
