@@ -1,0 +1,87 @@
+name: Compilar Creador IA 360
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - version-1.7.0
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "gradlew"
+      - "gradlew.bat"
+      - "*.gradle.kts"
+      - ".github/workflows/android.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Preparar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Preparar Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Dar permisos al wrapper
+        run: chmod +x ./gradlew
+
+      - name: Detectar firma configurada
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -n "$KEYSTORE_B64" && -n "$STORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/creador-ia-360-release.jks"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/creador-ia-360-release.jks" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "Firma original no configurada: se generará únicamente una APK DEBUG de prueba."
+          fi
+
+      - name: Compilar APK firmada de actualización
+        if: steps.signing.outputs.available == 'true'
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Compilar APK DEBUG de prueba
+        if: steps.signing.outputs.available != 'true'
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Publicar APK firmada
+        if: steps.signing.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Creador-IA-360-APK-FIRMADA
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publicar APK de prueba (no actualiza instalaciones release)
+        if: steps.signing.outputs.available != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Creador-IA-360-APK-DEBUG-NO-ACTUALIZAR
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Borrar keystore temporal
+        if: always()
+        run: rm -f "$RUNNER_TEMP/creador-ia-360-release.jks"
