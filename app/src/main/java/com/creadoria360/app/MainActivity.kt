@@ -417,6 +417,7 @@ private fun CineStudioScreen() {
     var musicScorePlan by remember { mutableStateOf(prefs.getString("cine_music_score_plan_v1", "") ?: "") }
     var trailerPromoPlan by remember { mutableStateOf(prefs.getString("cine_trailer_promo_plan_v1", "") ?: "") }
     var posterArtPlan by remember { mutableStateOf(prefs.getString("cine_poster_art_plan_v1", "") ?: "") }
+    var socialBrandKit by remember { mutableStateOf(prefs.getString("cine_social_brand_kit_v1", "") ?: "") }
     var resourcePlan by remember { mutableStateOf(prefs.getString("cine_resource_plan_v1", "") ?: "") }
     var freeAlternatives by remember { mutableStateOf(prefs.getString("cine_free_alternatives_v1", "Priorizar locaciones públicas permitidas, luz natural, equipo prestado, herramientas gratuitas y talento voluntario con acuerdos claros.") ?: "") }
     var result by remember { mutableStateOf(prefs.getString("cine_outline", "") ?: "") }
@@ -478,7 +479,7 @@ private fun CineStudioScreen() {
                     put("masterBible", masterBible); put("continuityNotes", continuityNotes)
                     put("episodeFocus", episodeFocus); put("productionPlan", productionPlan); put("shootingCalendar", shootingCalendar)
                     put("budgetLimit", budgetLimit); put("expenseLog", expenseLog); put("sceneBudgetEstimate", sceneBudgetEstimate)
-                    put("resourcePlan", resourcePlan); put("freeAlternatives", freeAlternatives); put("castingPlan", castingPlan); put("directorLog", directorLog); put("postProductionPlan", postProductionPlan); put("soundDesignPlan", soundDesignPlan); put("voiceDubbingPlan", voiceDubbingPlan); put("musicScorePlan", musicScorePlan); put("trailerPromoPlan", trailerPromoPlan); put("posterArtPlan", posterArtPlan)
+                    put("resourcePlan", resourcePlan); put("freeAlternatives", freeAlternatives); put("castingPlan", castingPlan); put("directorLog", directorLog); put("postProductionPlan", postProductionPlan); put("soundDesignPlan", soundDesignPlan); put("voiceDubbingPlan", voiceDubbingPlan); put("musicScorePlan", musicScorePlan); put("trailerPromoPlan", trailerPromoPlan); put("posterArtPlan", posterArtPlan); put("socialBrandKit", socialBrandKit)
                     put("outline", result); put("ideas", ideas)
                     put("artifacts", JSONObject().apply { artifacts.forEach { (key, value) -> put(key, value) } })
                     put("stageProgress", JSONObject().apply { productionStages.forEach { put(it, completedStages[it] == true) } })
@@ -515,6 +516,7 @@ private fun CineStudioScreen() {
                 musicScorePlan = backup.optString("musicScorePlan", "")
                 trailerPromoPlan = backup.optString("trailerPromoPlan", "")
                 posterArtPlan = backup.optString("posterArtPlan", "")
+                socialBrandKit = backup.optString("socialBrandKit", "")
                 resourcePlan = backup.optString("resourcePlan", ""); freeAlternatives = backup.optString("freeAlternatives", "")
                 result = backup.optString("outline", ""); ideas = backup.optString("ideas", "")
                 artifacts.clear()
@@ -549,6 +551,7 @@ private fun CineStudioScreen() {
             .putString("cine_music_score_plan_v1", musicScorePlan)
             .putString("cine_trailer_promo_plan_v1", trailerPromoPlan)
             .putString("cine_poster_art_plan_v1", posterArtPlan)
+            .putString("cine_social_brand_kit_v1", socialBrandKit)
             .putString("cine_resource_plan_v1", resourcePlan).putString("cine_free_alternatives_v1", freeAlternatives)
             .putString("cine_outline", result)
             .putString("cine_artifacts_v1", JSONObject().apply {
@@ -566,7 +569,7 @@ private fun CineStudioScreen() {
         put("continuityNotes", continuityNotes); put("episodeFocus", episodeFocus)
         put("productionPlan", productionPlan); put("shootingCalendar", shootingCalendar); put("budgetLimit", budgetLimit); put("expenseLog", expenseLog)
         put("resourcePlan", resourcePlan); put("freeAlternatives", freeAlternatives); put("castingPlan", castingPlan); put("directorLog", directorLog); put("postProductionPlan", postProductionPlan); put("soundDesignPlan", soundDesignPlan)
-        put("voiceDubbingPlan", voiceDubbingPlan); put("musicScorePlan", musicScorePlan); put("trailerPromoPlan", trailerPromoPlan); put("posterArtPlan", posterArtPlan)
+        put("voiceDubbingPlan", voiceDubbingPlan); put("musicScorePlan", musicScorePlan); put("trailerPromoPlan", trailerPromoPlan); put("posterArtPlan", posterArtPlan); put("socialBrandKit", socialBrandKit)
         put("outline", result); put("ideas", ideas)
         put("artifacts", JSONObject().apply { artifacts.forEach { (key, value) -> put(key, value) } })
         put("stageProgress", JSONObject().apply { productionStages.forEach { put(it, completedStages[it] == true) } })
@@ -609,6 +612,7 @@ private fun CineStudioScreen() {
         musicScorePlan = data.optString("musicScorePlan", "")
         trailerPromoPlan = data.optString("trailerPromoPlan", "")
         posterArtPlan = data.optString("posterArtPlan", "")
+        socialBrandKit = data.optString("socialBrandKit", "")
         resourcePlan = data.optString("resourcePlan", ""); freeAlternatives = data.optString("freeAlternatives", "")
         result = data.optString("outline", "")
         ideas = data.optString("ideas", "")
@@ -667,6 +671,7 @@ private fun CineStudioScreen() {
             "ESTUDIO DE MÚSICA CINEMATOGRÁFICA", musicScorePlan,
             "ESTUDIO DE TRÁILERES Y PROMOCIÓN", trailerPromoPlan,
             "ESTUDIO DE CARTELES, PORTADAS Y ARTE PROMOCIONAL", posterArtPlan,
+            "IDENTIDAD VISUAL, MARCA Y MINIATURAS PARA REDES", socialBrandKit,
             "RECURSOS Y MATERIALES", resourcePlan,
             "ALTERNATIVAS GRATUITAS", freeAlternatives,
             "",
@@ -799,6 +804,9 @@ private fun CineStudioScreen() {
             Text("Estudio de carteles, portadas y arte promocional IA", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             Text("Desarrolla identidad visual y briefs listos para diseño o generación: carteles, portadas, arte de temporada, personajes y miniaturas. Este módulo prepara conceptos y prompts; no renderiza imágenes por sí solo.", fontSize = 12.sp, color = Color.Gray)
             OutlinedTextField(posterArtPlan, { posterArtPlan = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 6, label = { Text("Carteles, portadas y key art") }, placeholder = { Text("Producción / película, temporada o episodio / público / formato y dimensiones / título y tagline confirmados / personajes y apariencia canónica / composición / paleta / iluminación / tipografía / referencias autorizadas / logos y derechos / variantes / estado y pendientes…") })
+            Text("Estudio de identidad visual, marca y miniaturas para redes", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text("Organiza una identidad coherente para canales y campañas: logotipo conceptual, colores, tipografías, plantillas, miniaturas y reglas de publicación. Conserva la misma marca entre plataformas sin afirmar que se han creado archivos gráficos.", fontSize = 12.sp, color = Color.Gray)
+            OutlinedTextField(socialBrandKit, { socialBrandKit = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 6, label = { Text("Manual de marca y sistema visual para redes") }, placeholder = { Text("Nombre de marca / propósito / público / personalidad / promesa / colores / tipografías / uso del logo / estilo de miniaturas / composición / plantillas / formatos por plataforma / accesibilidad / derechos / estado y pendientes…") })
             Text("Calendario de rodaje por jornadas", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             OutlinedTextField(shootingCalendar, { shootingCalendar = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 5, label = { Text("Plan diario y horarios") }, placeholder = { Text("Día 1: escenas, locación, llamado, elenco, pausas, traslados y cierre…") })
             Text("Presupuesto y control de recursos", fontWeight = FontWeight.Bold, fontSize = 17.sp)
@@ -821,7 +829,7 @@ private fun CineStudioScreen() {
                 OutlinedTextField(aiTask.title, {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(),
                     label = { Text("Qué quieres desarrollar") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(aiTaskMenu) })
                 ExposedDropdownMenu(expanded = aiTaskMenu, onDismissRequest = { aiTaskMenu = false }) {
-                    listOf(AiTask.SERIES, AiTask.EPISODE_OUTLINE, AiTask.SCENE_BREAKDOWN, AiTask.PROJECT_BIBLE, AiTask.CHARACTERS, AiTask.CHARACTER_SHEETS, AiTask.STORYBOARD, AiTask.IMAGE_PROMPTS, AiTask.VIDEO_PROMPTS, AiTask.PRODUCTION_PLAN, AiTask.SHOOTING_CALENDAR, AiTask.SCENE_BUDGET, AiTask.CASTING_PLAN, AiTask.DIRECTOR_LOG, AiTask.POST_PRODUCTION, AiTask.SOUND_VFX, AiTask.VOICE_DUBBING, AiTask.MUSIC_SCORE, AiTask.TRAILER_PROMO, AiTask.POSTER_ART, AiTask.DIRECTOR_REVIEW).forEach { option ->
+                    listOf(AiTask.SERIES, AiTask.EPISODE_OUTLINE, AiTask.SCENE_BREAKDOWN, AiTask.PROJECT_BIBLE, AiTask.CHARACTERS, AiTask.CHARACTER_SHEETS, AiTask.STORYBOARD, AiTask.IMAGE_PROMPTS, AiTask.VIDEO_PROMPTS, AiTask.PRODUCTION_PLAN, AiTask.SHOOTING_CALENDAR, AiTask.SCENE_BUDGET, AiTask.CASTING_PLAN, AiTask.DIRECTOR_LOG, AiTask.POST_PRODUCTION, AiTask.SOUND_VFX, AiTask.VOICE_DUBBING, AiTask.MUSIC_SCORE, AiTask.TRAILER_PROMO, AiTask.POSTER_ART, AiTask.SOCIAL_BRAND, AiTask.DIRECTOR_REVIEW).forEach { option ->
                         DropdownMenuItem(text = { Text(option.title) }, onClick = { aiTask = option; aiTaskMenu = false })
                     }
                 }
@@ -857,6 +865,7 @@ private fun CineStudioScreen() {
                             ESTUDIO DE MÚSICA CINEMATOGRÁFICA EXISTENTE: $musicScorePlan
                             ESTUDIO DE TRÁILERES Y PROMOCIÓN EXISTENTE: $trailerPromoPlan
                             ESTUDIO DE CARTELES Y ARTE PROMOCIONAL EXISTENTE: $posterArtPlan
+                            IDENTIDAD VISUAL Y MARCA PARA REDES EXISTENTE: $socialBrandKit
                             PRESUPUESTO Y GASTOS REGISTRADOS: límite $budgetLimit MXN; gastos $expenseLog
                             ESTIMACIÓN DE COSTOS POR ESCENA EXISTENTE: $sceneBudgetEstimate
                             INSTRUCCIÓN: respeta el canon y el registro; si detectas contradicciones, enuméralas y propone cómo resolverlas sin modificar datos silenciosamente.
@@ -880,6 +889,7 @@ private fun CineStudioScreen() {
                             AiTask.MUSIC_SCORE -> musicScorePlan = result
                             AiTask.TRAILER_PROMO -> trailerPromoPlan = result
                             AiTask.POSTER_ART -> posterArtPlan = result
+                            AiTask.SOCIAL_BRAND -> socialBrandKit = result
                             else -> Unit
                         }
                         artifacts[aiTask.name] = result
