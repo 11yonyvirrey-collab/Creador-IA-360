@@ -1,6 +1,8 @@
 package com.creadoria360.app
 
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import android.os.Build
 import java.security.MessageDigest
@@ -1061,6 +1063,20 @@ private fun RadarScreen() {
     }
 }
 
+private fun buildPlatformPostText(post: JSONObject, platform: String): String {
+    val title = post.optString("title").trim()
+    val caption = post.optString("caption").trim()
+    val hashtags = post.optString("hashtags").trim()
+    val cta = post.optString("cta").trim()
+    val assets = post.optString("assetNotes").trim()
+    return when (platform) {
+        "YouTube" -> listOf(title.takeIf { it.isNotBlank() }?.let { "TÍTULO\n$it" }, caption.takeIf { it.isNotBlank() }?.let { "DESCRIPCIÓN\n$it" }, hashtags.takeIf { it.isNotBlank() }?.let { "HASHTAGS\n$it" }, cta.takeIf { it.isNotBlank() }?.let { "LLAMADA A LA ACCIÓN\n$it" }, assets.takeIf { it.isNotBlank() }?.let { "MATERIAL DE REFERENCIA\n$it" }).filterNotNull().joinToString("\n\n")
+        "TikTok" -> listOf(caption.takeIf { it.isNotBlank() }?.let { "GANCHO / TEXTO\n$it" }, cta.takeIf { it.isNotBlank() }?.let { "CTA: $it" }, hashtags.takeIf { it.isNotBlank() }, title.takeIf { it.isNotBlank() }?.let { "PIEZA: $it" }).filterNotNull().joinToString("\n\n")
+        "Instagram" -> listOf(caption.takeIf { it.isNotBlank() }, cta.takeIf { it.isNotBlank() }?.let { "\n$it" }, hashtags.takeIf { it.isNotBlank() }?.let { "\n\n$it" }).filterNotNull().joinToString("")
+        "Facebook" -> listOf(title.takeIf { it.isNotBlank() }, caption.takeIf { it.isNotBlank() }, cta.takeIf { it.isNotBlank() }, hashtags.takeIf { it.isNotBlank() }).filterNotNull().joinToString("\n\n")
+        else -> listOf(title.takeIf { it.isNotBlank() }, caption.takeIf { it.isNotBlank() }, cta.takeIf { it.isNotBlank() }, hashtags.takeIf { it.isNotBlank() }).filterNotNull().joinToString("\n\n")
+    }.ifBlank { "Completa el texto de esta publicación antes de copiarla." }
+}
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PublishScreen(context: Context) {
@@ -1193,6 +1209,16 @@ private fun PublishScreen(context: Context) {
                             if (post.optString("views").isNotBlank() || post.optString("interactions").isNotBlank()) {
                                 Text("Resultados registrados: " + post.optString("views", "—") + " vistas · " + post.optString("interactions", "—") + " interacciones", fontSize = 12.sp)
                             }
+                            Text("Copiar texto adaptado", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            val postNetworks = post.optJSONArray("platforms")
+                            val postPlatformNames = postNetworks?.let { arr -> (0 until arr.length()).map { arr.optString(it) } } ?: emptyList()
+                            postPlatformNames.forEach { platform ->
+                                OutlinedButton(onClick = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("Publicación para $platform", buildPlatformPostText(post, platform)))
+                                    status = "Texto preparado para $platform copiado. Revisa el formato final en la plataforma."
+                                }, modifier = Modifier.fillMaxWidth()) { Text("Copiar paquete para $platform") }
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TextButton(onClick = {
                                     post.put("status", "Publicada (registrada manualmente)")
@@ -1211,6 +1237,17 @@ private fun PublishScreen(context: Context) {
                     }
                 }
             }
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Guía rápida de adaptación por plataforma", fontWeight = FontWeight.Bold)
+            Text("YouTube · Prioriza título descriptivo, miniatura legible, descripción y capítulos cuando correspondan.")
+            Text("Instagram · Revisa portada del Reel, encuadre vertical, subtítulos y una descripción fácil de leer.")
+            Text("TikTok · Abre con el momento más atractivo, usa texto en pantalla y conserva el contenido dentro de zonas seguras.")
+            Text("Facebook · Da contexto al compartir, añade una pregunta o conversación y comprueba la vista previa.")
+            Text("X · Ve al punto, coloca el mensaje principal primero y comprueba que enlaces y etiquetas no resten claridad.")
+            Text("Las sugerencias son orientativas; verifica requisitos, dimensiones y políticas vigentes antes de exportar.")
         }
     }
     Card(shape = RoundedCornerShape(16.dp)) {
