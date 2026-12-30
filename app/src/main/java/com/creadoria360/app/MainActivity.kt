@@ -1161,6 +1161,32 @@ private fun PublishScreen(context: Context) {
         campaigns.forEach { saved.put(it) }
         prefs.edit().putString("publishing_campaigns_v1", saved.toString()).apply()
     }
+    var opportunityBrand by remember { mutableStateOf("") }
+    var opportunityContact by remember { mutableStateOf("") }
+    var opportunityEmail by remember { mutableStateOf("") }
+    var opportunityProject by remember { mutableStateOf("") }
+    var opportunityAmount by remember { mutableStateOf("") }
+    var opportunityDate by remember { mutableStateOf("") }
+    var opportunityNotes by remember { mutableStateOf("") }
+    var opportunityStage by remember { mutableStateOf("Prospecto") }
+    var opportunityStageMenu by remember { mutableStateOf(false) }
+    val commercialOpportunities = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString("commercial_opportunities_v1", "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    fun persistCommercialOpportunities() {
+        val saved = JSONArray()
+        commercialOpportunities.forEach { saved.put(it) }
+        prefs.edit().putString("commercial_opportunities_v1", saved.toString()).apply()
+    }
+    var quoteViews by remember { mutableStateOf("10000") }
+    var quoteCpm by remember { mutableStateOf("50") }
+    var quoteProduction by remember { mutableStateOf("0") }
+    var quoteLicense by remember { mutableStateOf("0") }
     var incomeSource by remember { mutableStateOf("") }
     var incomeProject by remember { mutableStateOf("") }
     var incomeAmount by remember { mutableStateOf("") }
@@ -1386,6 +1412,72 @@ private fun PublishScreen(context: Context) {
                         }) { Text("Eliminar campaña") }
                     }
                 }
+            }
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("🤝 CRM de oportunidades comerciales", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Organiza marcas, contactos, propuestas y negociaciones. Los datos se guardan localmente.", fontSize = 12.sp, color = Color.Gray)
+            OutlinedTextField(opportunityBrand, { opportunityBrand = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Marca o patrocinador") }, singleLine = true)
+            OutlinedTextField(opportunityContact, { opportunityContact = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Persona de contacto (opcional)") }, singleLine = true)
+            OutlinedTextField(opportunityEmail, { opportunityEmail = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Correo o teléfono (opcional)") }, singleLine = true)
+            OutlinedTextField(opportunityProject, { opportunityProject = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Proyecto / campaña") }, singleLine = true)
+            OutlinedTextField(opportunityAmount, { opportunityAmount = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Valor estimado en MXN") }, singleLine = true)
+            OutlinedTextField(opportunityDate, { opportunityDate = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Próximo seguimiento (AAAA-MM-DD)") }, singleLine = true)
+            Box {
+                OutlinedButton(onClick = { opportunityStageMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Etapa: $opportunityStage") }
+                DropdownMenu(expanded = opportunityStageMenu, onDismissRequest = { opportunityStageMenu = false }) {
+                    listOf("Prospecto", "Contactado", "Negociación", "Aprobado", "Rechazado").forEach { option ->
+                        DropdownMenuItem(text = { Text(option) }, onClick = { opportunityStage = option; opportunityStageMenu = false })
+                    }
+                }
+            }
+            OutlinedTextField(opportunityNotes, { opportunityNotes = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Notas / propuesta / próximos pasos") }, minLines = 2)
+            Button(onClick = {
+                val amount = opportunityAmount.trim().replace(",", ".").toDoubleOrNull() ?: 0.0
+                val validDate = opportunityDate.isBlank() || opportunityDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))
+                if (opportunityBrand.isBlank()) status = "Escribe el nombre de la marca o patrocinador."
+                else if (!amount.isFinite() || amount < 0.0) status = "El valor estimado debe ser un número igual o mayor que cero."
+                else if (!validDate) status = "La fecha de seguimiento debe usar AAAA-MM-DD."
+                else {
+                    commercialOpportunities.add(JSONObject().put("id", System.currentTimeMillis().toString()).put("brand", opportunityBrand.trim()).put("contact", opportunityContact.trim()).put("email", opportunityEmail.trim()).put("project", opportunityProject.trim()).put("amount", amount).put("followUp", opportunityDate.trim()).put("stage", opportunityStage).put("notes", opportunityNotes.trim()))
+                    persistCommercialOpportunities()
+                    opportunityBrand = ""; opportunityContact = ""; opportunityEmail = ""; opportunityProject = ""; opportunityAmount = ""; opportunityDate = ""; opportunityNotes = ""; opportunityStage = "Prospecto"
+                    status = "Oportunidad comercial guardada."
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("＋ Guardar oportunidad") }
+            Text("Embudo comercial · " + commercialOpportunities.size + " registros", fontWeight = FontWeight.SemiBold)
+            commercialOpportunities.toList().asReversed().forEach { item ->
+                Card(colors = CardDefaults.cardColors(containerColor = SurfaceBg), shape = RoundedCornerShape(10.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(item.optString("brand"), fontWeight = FontWeight.Bold)
+                        Text("Etapa: " + item.optString("stage") + " · " + String.format(java.util.Locale("es", "MX"), "$%,.2f MXN", item.optDouble("amount", 0.0)), fontSize = 12.sp)
+                        if (item.optString("project").isNotBlank()) Text("Proyecto: " + item.optString("project"), fontSize = 12.sp)
+                        if (item.optString("contact").isNotBlank()) Text("Contacto: " + item.optString("contact"), fontSize = 12.sp)
+                        if (item.optString("email").isNotBlank()) Text(item.optString("email"), fontSize = 12.sp)
+                        if (item.optString("followUp").isNotBlank()) Text("Seguimiento: " + item.optString("followUp"), fontSize = 12.sp)
+                        if (item.optString("notes").isNotBlank()) Text(item.optString("notes"), fontSize = 12.sp)
+                        TextButton(onClick = { commercialOpportunities.removeAll { it.optString("id") == item.optString("id") }; persistCommercialOpportunities() }) { Text("Eliminar oportunidad") }
+                    }
+                }
+            }
+            Divider()
+            Text("Calculadora orientativa de tarifas", fontWeight = FontWeight.Bold)
+            Text("Introduce tus propias tarifas. No usa promedios de mercado ni garantiza que una marca acepte el precio.", fontSize = 12.sp, color = Color.Gray)
+            OutlinedTextField(quoteViews, { quoteViews = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Vistas estimadas") }, singleLine = true)
+            OutlinedTextField(quoteCpm, { quoteCpm = it }, modifier = Modifier.fillMaxWidth(), label = { Text("CPM que tú defines (MXN)") }, singleLine = true)
+            OutlinedTextField(quoteProduction, { quoteProduction = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Costo de producción (MXN)") }, singleLine = true)
+            OutlinedTextField(quoteLicense, { quoteLicense = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Licencia / uso de contenido (MXN)") }, singleLine = true)
+            val viewsValue = quoteViews.toLongOrNull()
+            val cpmValue = quoteCpm.replace(",", ".").toDoubleOrNull()
+            val productionValue = quoteProduction.replace(",", ".").toDoubleOrNull()
+            val licenseValue = quoteLicense.replace(",", ".").toDoubleOrNull()
+            if (viewsValue != null && viewsValue >= 0 && cpmValue != null && cpmValue.isFinite() && cpmValue >= 0 && productionValue != null && productionValue.isFinite() && productionValue >= 0 && licenseValue != null && licenseValue.isFinite() && licenseValue >= 0) {
+                val suggestedQuote = viewsValue.toDouble() / 1000.0 * cpmValue + productionValue + licenseValue
+                Text("Tarifa calculada: " + String.format(java.util.Locale("es", "MX"), "$%,.2f MXN", suggestedQuote), fontWeight = FontWeight.Bold)
+            } else {
+                Text("Completa los cuatro campos con valores válidos para calcular.", fontSize = 12.sp, color = Color.Gray)
             }
         }
     }
