@@ -405,6 +405,7 @@ private fun CineStudioScreen() {
     var continuityNotes by remember { mutableStateOf(prefs.getString("cine_continuity_notes_v1", "") ?: "") }
     var episodeFocus by remember { mutableStateOf(prefs.getString("cine_episode_focus_v1", "") ?: "") }
     var productionPlan by remember { mutableStateOf(prefs.getString("cine_shooting_plan_v1", "") ?: "") }
+    var shootingCalendar by remember { mutableStateOf(prefs.getString("cine_shooting_calendar_v1", "") ?: "") }
     var budgetLimit by remember { mutableStateOf(prefs.getString("cine_budget_limit_v1", "0") ?: "0") }
     var expenseLog by remember { mutableStateOf(prefs.getString("cine_expense_log_v1", "") ?: "") }
     var resourcePlan by remember { mutableStateOf(prefs.getString("cine_resource_plan_v1", "") ?: "") }
@@ -466,7 +467,7 @@ private fun CineStudioScreen() {
                     put("title", title); put("formatType", format); put("genre", genre)
                     put("episodes", episodes); put("premise", premise); put("characters", characters)
                     put("masterBible", masterBible); put("continuityNotes", continuityNotes)
-                    put("episodeFocus", episodeFocus); put("productionPlan", productionPlan)
+                    put("episodeFocus", episodeFocus); put("productionPlan", productionPlan); put("shootingCalendar", shootingCalendar)
                     put("budgetLimit", budgetLimit); put("expenseLog", expenseLog)
                     put("resourcePlan", resourcePlan); put("freeAlternatives", freeAlternatives)
                     put("outline", result); put("ideas", ideas)
@@ -494,6 +495,7 @@ private fun CineStudioScreen() {
                 premise = backup.optString("premise", ""); characters = backup.optString("characters", "")
                 masterBible = backup.optString("masterBible", ""); continuityNotes = backup.optString("continuityNotes", "")
                 episodeFocus = backup.optString("episodeFocus", ""); productionPlan = backup.optString("productionPlan", "")
+                shootingCalendar = backup.optString("shootingCalendar", "")
                 budgetLimit = backup.optString("budgetLimit", "0"); expenseLog = backup.optString("expenseLog", "")
                 resourcePlan = backup.optString("resourcePlan", ""); freeAlternatives = backup.optString("freeAlternatives", "")
                 result = backup.optString("outline", ""); ideas = backup.optString("ideas", "")
@@ -518,7 +520,7 @@ private fun CineStudioScreen() {
             .putString("cine_master_bible_v1", masterBible)
             .putString("cine_continuity_notes_v1", continuityNotes)
             .putString("cine_episode_focus_v1", episodeFocus)
-            .putString("cine_shooting_plan_v1", productionPlan)
+            .putString("cine_shooting_plan_v1", productionPlan).putString("cine_shooting_calendar_v1", shootingCalendar)
             .putString("cine_budget_limit_v1", budgetLimit).putString("cine_expense_log_v1", expenseLog)
             .putString("cine_resource_plan_v1", resourcePlan).putString("cine_free_alternatives_v1", freeAlternatives)
             .putString("cine_outline", result)
@@ -535,7 +537,7 @@ private fun CineStudioScreen() {
         put("title", title); put("formatType", format); put("genre", genre); put("episodes", episodes)
         put("premise", premise); put("characters", characters); put("masterBible", masterBible)
         put("continuityNotes", continuityNotes); put("episodeFocus", episodeFocus)
-        put("productionPlan", productionPlan); put("budgetLimit", budgetLimit); put("expenseLog", expenseLog)
+        put("productionPlan", productionPlan); put("shootingCalendar", shootingCalendar); put("budgetLimit", budgetLimit); put("expenseLog", expenseLog)
         put("resourcePlan", resourcePlan); put("freeAlternatives", freeAlternatives)
         put("outline", result); put("ideas", ideas)
         put("artifacts", JSONObject().apply { artifacts.forEach { (key, value) -> put(key, value) } })
@@ -568,7 +570,7 @@ private fun CineStudioScreen() {
         episodes = data.optString("episodes", "6 episodios"); premise = data.optString("premise", "")
         characters = data.optString("characters", ""); masterBible = data.optString("masterBible", "")
         continuityNotes = data.optString("continuityNotes", ""); episodeFocus = data.optString("episodeFocus", "")
-        productionPlan = data.optString("productionPlan", "")
+        productionPlan = data.optString("productionPlan", ""); shootingCalendar = data.optString("shootingCalendar", "")
         budgetLimit = data.optString("budgetLimit", "0"); expenseLog = data.optString("expenseLog", "")
         resourcePlan = data.optString("resourcePlan", ""); freeAlternatives = data.optString("freeAlternatives", "")
         result = data.optString("outline", "")
@@ -613,6 +615,9 @@ private fun CineStudioScreen() {
             "",
             "PLAN DE RODAJE",
             productionPlan,
+            "",
+            "CALENDARIO DE RODAJE POR JORNADAS",
+            shootingCalendar,
             "",
             "PRESUPUESTO MÁXIMO (MXN)", budgetLimit,
             "REGISTRO DE GASTOS (MXN)", expenseLog,
@@ -726,6 +731,8 @@ private fun CineStudioScreen() {
             OutlinedTextField(episodeFocus, { episodeFocus = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Episodio o secuencia que desarrollaremos") }, placeholder = { Text("Ej. Episodio 2: el grupo llega a Guadalajara y descubre una pista") })
             Text("Plan de rodaje editable", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             OutlinedTextField(productionPlan, { productionPlan = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("Calendario, escenas y necesidades de producción") }, placeholder = { Text("Orden de rodaje, localización, INT/EXT, día/noche, elenco, utilería, vestuario, equipo, duración estimada y pendientes…") })
+            Text("Calendario de rodaje por jornadas", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            OutlinedTextField(shootingCalendar, { shootingCalendar = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 5, label = { Text("Plan diario y horarios") }, placeholder = { Text("Día 1: escenas, locación, llamado, elenco, pausas, traslados y cierre…") })
             Text("Presupuesto y control de recursos", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             Text("Controla los costos en pesos mexicanos. Escribe cada gasto en una línea con este formato: concepto | cantidad. Ejemplo: transporte | 150", fontSize = 12.sp, color = Color.Gray)
             OutlinedTextField(budgetLimit, { budgetLimit = it; persist() }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Presupuesto máximo (MXN)") })
@@ -744,7 +751,7 @@ private fun CineStudioScreen() {
                 OutlinedTextField(aiTask.title, {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(),
                     label = { Text("Qué quieres desarrollar") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(aiTaskMenu) })
                 ExposedDropdownMenu(expanded = aiTaskMenu, onDismissRequest = { aiTaskMenu = false }) {
-                    listOf(AiTask.SERIES, AiTask.EPISODE_OUTLINE, AiTask.SCENE_BREAKDOWN, AiTask.PROJECT_BIBLE, AiTask.CHARACTERS, AiTask.CHARACTER_SHEETS, AiTask.STORYBOARD, AiTask.IMAGE_PROMPTS, AiTask.VIDEO_PROMPTS, AiTask.PRODUCTION_PLAN, AiTask.DIRECTOR_REVIEW).forEach { option ->
+                    listOf(AiTask.SERIES, AiTask.EPISODE_OUTLINE, AiTask.SCENE_BREAKDOWN, AiTask.PROJECT_BIBLE, AiTask.CHARACTERS, AiTask.CHARACTER_SHEETS, AiTask.STORYBOARD, AiTask.IMAGE_PROMPTS, AiTask.VIDEO_PROMPTS, AiTask.PRODUCTION_PLAN, AiTask.SHOOTING_CALENDAR, AiTask.DIRECTOR_REVIEW).forEach { option ->
                         DropdownMenuItem(text = { Text(option.title) }, onClick = { aiTask = option; aiTaskMenu = false })
                     }
                 }
@@ -771,6 +778,7 @@ private fun CineStudioScreen() {
                             REGISTRO DE CONTINUIDAD: $continuityNotes
                             EPISODIO O SECUENCIA ACTUAL: $episodeFocus
                             PLAN DE RODAJE EXISTENTE: $productionPlan
+                            CALENDARIO DE RODAJE EXISTENTE: $shootingCalendar
                             INSTRUCCIÓN: respeta el canon y el registro; si detectas contradicciones, enuméralas y propone cómo resolverlas sin modificar datos silenciosamente.
                             $directorContext
                             Desarrolla esta solicitud como parte de una producción audiovisual coherente. No sobrescribas ni contradigas decisiones previas sin señalarlo.
@@ -782,6 +790,7 @@ private fun CineStudioScreen() {
                             AiTask.CHARACTERS, AiTask.CHARACTER_SHEETS -> characters = result
                             AiTask.SCENE_BREAKDOWN -> continuityNotes = (continuityNotes + "\n\n" + "DESGLOSE DE ESCENAS:\n" + result).trim()
                             AiTask.PRODUCTION_PLAN -> productionPlan = result
+                            AiTask.SHOOTING_CALENDAR -> shootingCalendar = result
                             else -> Unit
                         }
                         artifacts[aiTask.name] = result
