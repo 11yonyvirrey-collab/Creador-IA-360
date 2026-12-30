@@ -16,7 +16,7 @@ La documentación pública de firma está en la carpeta `signing/`. El proyecto 
 - La huella de `identidad-publica.txt` permanece pendiente hasta compararla con el APK original o el keystore original. No inventar una huella.
 
 ## Compilar y actualizar
-El workflow `.github/workflows/android.yml` compila una APK release solo cuando están presentes los cuatro secretos de firma. Si faltan, genera una APK DEBUG identificada claramente como no apta para actualizar una instalación release. Para actualizar sobre la misma aplicación se requiere el mismo applicationId y el mismo certificado de firma; cambiar la clave puede provocar “conflicto de paquete”.
+El workflow `.github/workflows/android-build.yml` compila una APK DEBUG y solo compila una APK release cuando están presentes los cuatro secretos de firma originales. Si faltan, la release se omite; la APK DEBUG no debe usarse para actualizar una instalación release. Para actualizar sobre la misma aplicación se requiere el mismo applicationId y el mismo certificado de firma; cambiar la clave puede provocar “conflicto de paquete”.
 
 ## Recuperación
 1. Recuperar el keystore original desde una copia privada cifrada.
