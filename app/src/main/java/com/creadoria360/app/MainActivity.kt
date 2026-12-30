@@ -1161,6 +1161,26 @@ private fun PublishScreen(context: Context) {
         campaigns.forEach { saved.put(it) }
         prefs.edit().putString("publishing_campaigns_v1", saved.toString()).apply()
     }
+    var incomeSource by remember { mutableStateOf("") }
+    var incomeProject by remember { mutableStateOf("") }
+    var incomeAmount by remember { mutableStateOf("") }
+    var incomeDate by remember { mutableStateOf("") }
+    var incomeStatus by remember { mutableStateOf("Estimado") }
+    var incomeNotes by remember { mutableStateOf("") }
+    var incomeStatusMenu by remember { mutableStateOf(false) }
+    val incomeRecords = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString("publishing_income_records_v1", "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    fun persistIncomeRecords() {
+        val saved = JSONArray()
+        incomeRecords.forEach { saved.put(it) }
+        prefs.edit().putString("publishing_income_records_v1", saved.toString()).apply()
+    }
     fun persistQueue() {
         val saved = JSONArray()
         queue.forEach { saved.put(it) }
@@ -1367,6 +1387,70 @@ private fun PublishScreen(context: Context) {
                     }
                 }
             }
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("💰 Control de monetización e ingresos", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Registra oportunidades, patrocinios y pagos. Las estimaciones, los pendientes y el dinero cobrado se mantienen separados.", fontSize = 12.sp, color = Color.Gray)
+            val confirmedIncome = incomeRecords.filter { it.optString("status") == "Cobrado" }.sumOf { it.optDouble("amount", 0.0) }
+            val estimatedIncome = incomeRecords.filter { it.optString("status") == "Estimado" }.sumOf { it.optDouble("amount", 0.0) }
+            val pendingIncome = incomeRecords.filter { it.optString("status") == "Pendiente" }.sumOf { it.optDouble("amount", 0.0) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(String.format(java.util.Locale("es", "MX"), "$%,.2f", confirmedIncome), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Cobrado (MXN)", fontSize = 10.sp, color = Color.Gray)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(String.format(java.util.Locale("es", "MX"), "$%,.2f", estimatedIncome), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Estimado (MXN)", fontSize = 10.sp, color = Color.Gray)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(String.format(java.util.Locale("es", "MX"), "$%,.2f", pendingIncome), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Pendiente (MXN)", fontSize = 10.sp, color = Color.Gray)
+                }
+            }
+            OutlinedTextField(incomeSource, { incomeSource = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fuente / oportunidad") }, placeholder = { Text("Patrocinio, anuncios, afiliación, licencia...") }, singleLine = true)
+            OutlinedTextField(incomeProject, { incomeProject = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Proyecto o campaña (opcional)") }, singleLine = true)
+            OutlinedTextField(incomeAmount, { incomeAmount = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Importe en MXN") }, placeholder = { Text("Ej. 1500.00") }, singleLine = true)
+            OutlinedTextField(incomeDate, { incomeDate = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fecha (opcional)") }, placeholder = { Text("AAAA-MM-DD") }, singleLine = true)
+            Box {
+                OutlinedButton(onClick = { incomeStatusMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Estado: $incomeStatus") }
+                DropdownMenu(expanded = incomeStatusMenu, onDismissRequest = { incomeStatusMenu = false }) {
+                    listOf("Estimado", "Pendiente", "Cobrado").forEach { option ->
+                        DropdownMenuItem(text = { Text(option) }, onClick = { incomeStatus = option; incomeStatusMenu = false })
+                    }
+                }
+            }
+            OutlinedTextField(incomeNotes, { incomeNotes = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Notas / referencia (opcional)") }, minLines = 2)
+            Button(onClick = {
+                val amount = incomeAmount.trim().replace(",", ".").toDoubleOrNull()
+                val validDate = incomeDate.isBlank() || incomeDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))
+                if (incomeSource.isBlank()) status = "Escribe la fuente u oportunidad de ingreso."
+                else if (amount == null || !amount.isFinite() || amount < 0.0) status = "Escribe un importe válido igual o mayor que cero."
+                else if (!validDate) status = "La fecha debe usar el formato AAAA-MM-DD."
+                else {
+                    incomeRecords.add(JSONObject().put("id", System.currentTimeMillis().toString()).put("source", incomeSource.trim()).put("project", incomeProject.trim()).put("amount", amount).put("date", incomeDate.trim()).put("status", incomeStatus).put("notes", incomeNotes.trim()))
+                    persistIncomeRecords()
+                    incomeSource = ""; incomeProject = ""; incomeAmount = ""; incomeDate = ""; incomeNotes = ""; incomeStatus = "Estimado"
+                    status = "Registro de monetización guardado."
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("＋ Registrar ingreso u oportunidad") }
+            Text("Registros guardados (${incomeRecords.size})", fontWeight = FontWeight.SemiBold)
+            if (incomeRecords.isEmpty()) Text("Todavía no hay registros. Añade una oportunidad o un pago real.", fontSize = 12.sp, color = Color.Gray)
+            incomeRecords.toList().asReversed().forEach { record ->
+                Card(colors = CardDefaults.cardColors(containerColor = SurfaceBg), shape = RoundedCornerShape(10.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(record.optString("source"), fontWeight = FontWeight.SemiBold)
+                        Text(String.format(java.util.Locale("es", "MX"), "$%,.2f MXN", record.optDouble("amount", 0.0)) + " · " + record.optString("status"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        if (record.optString("project").isNotBlank()) Text("Proyecto: " + record.optString("project"), fontSize = 11.sp)
+                        if (record.optString("date").isNotBlank()) Text("Fecha: " + record.optString("date"), fontSize = 11.sp)
+                        if (record.optString("notes").isNotBlank()) Text(record.optString("notes"), fontSize = 11.sp)
+                        TextButton(onClick = { incomeRecords.removeAll { it.optString("id") == record.optString("id") }; persistIncomeRecords() }) { Text("Eliminar registro") }
+                    }
+                }
+            }
+            Text("Los importes son manuales. Solo el estado «Cobrado» se suma como ingreso recibido; no hay conexión bancaria ni verificación automática de pagos.", fontSize = 11.sp, color = Color.Gray)
         }
     }
     Card(shape = RoundedCornerShape(16.dp)) {
