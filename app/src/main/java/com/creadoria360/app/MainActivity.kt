@@ -518,6 +518,58 @@ private fun CineStudioScreen() {
             .putString("cine_ideas", ideas).apply()
     }
 
+    var productionLibraryRaw by remember { mutableStateOf(prefs.getString("cine_productions_library_v1", "[]") ?: "[]") }
+    var productionLibraryExpanded by remember { mutableStateOf(false) }
+    var libraryStatus by remember { mutableStateOf("Guarda cada película o miniserie por separado en la biblioteca local.") }
+    fun currentProductionSnapshot(): JSONObject = JSONObject().apply {
+        put("title", title); put("formatType", format); put("genre", genre); put("episodes", episodes)
+        put("premise", premise); put("characters", characters); put("masterBible", masterBible)
+        put("continuityNotes", continuityNotes); put("episodeFocus", episodeFocus)
+        put("productionPlan", productionPlan); put("outline", result); put("ideas", ideas)
+        put("artifacts", JSONObject().apply { artifacts.forEach { (key, value) -> put(key, value) } })
+        put("stageProgress", JSONObject().apply { productionStages.forEach { put(it, completedStages[it] == true) } })
+    }
+    fun saveProductionToLibrary() {
+        val cleanTitle = title.trim().ifBlank { "Producción sin título" }
+        val entries = runCatching { JSONArray(productionLibraryRaw) }.getOrDefault(JSONArray())
+        val snapshot = currentProductionSnapshot().put("title", cleanTitle)
+        val updated = JSONArray()
+        var replaced = false
+        for (index in 0 until entries.length()) {
+            val item = entries.optJSONObject(index) ?: continue
+            if (item.optString("title").equals(cleanTitle, ignoreCase = true)) {
+                if (!replaced) {
+                    updated.put(JSONObject().put("title", cleanTitle).put("savedAt", System.currentTimeMillis()).put("data", snapshot))
+                    replaced = true
+                }
+            } else updated.put(item)
+        }
+        if (!replaced) updated.put(JSONObject().put("title", cleanTitle).put("savedAt", System.currentTimeMillis()).put("data", snapshot))
+        productionLibraryRaw = updated.toString()
+        prefs.edit().putString("cine_productions_library_v1", productionLibraryRaw).apply()
+        libraryStatus = "«$cleanTitle» guardada en la biblioteca. ${updated.length()} producción(es) independientes."
+    }
+    fun openProductionFromLibrary(entry: JSONObject) {
+        val data = entry.optJSONObject("data") ?: return
+        title = data.optString("title", entry.optString("title", "Mi producción"))
+        format = data.optString("formatType", "Miniserie"); genre = data.optString("genre", "Comedia y aventura")
+        episodes = data.optString("episodes", "6 episodios"); premise = data.optString("premise", "")
+        characters = data.optString("characters", ""); masterBible = data.optString("masterBible", "")
+        continuityNotes = data.optString("continuityNotes", ""); episodeFocus = data.optString("episodeFocus", "")
+        productionPlan = data.optString("productionPlan", ""); result = data.optString("outline", "")
+        ideas = data.optString("ideas", "")
+        artifacts.clear()
+        val savedArtifacts = data.optJSONObject("artifacts") ?: JSONObject()
+        val artifactKeys = savedArtifacts.keys()
+        while (artifactKeys.hasNext()) { val key = artifactKeys.next(); artifacts[key] = savedArtifacts.optString(key) }
+        val savedStages = data.optJSONObject("stageProgress") ?: JSONObject()
+        productionStages.forEach { completedStages[it] = savedStages.optBoolean(it, false) }
+        persist()
+        prefs.edit().putString("cine_stage_progress_v1", JSONObject().apply {
+            productionStages.forEach { put(it, completedStages[it] == true) }
+        }.toString()).apply()
+        libraryStatus = "Producción «$title» abierta. Los cambios no alteran las demás copias guardadas hasta que pulses Guardar."
+    }
     fun buildProductionDossier(): String {
         val materials = artifacts.entries.toList().sortedBy { it.key }.joinToString("\n\n") { (key, value) ->
             "===== ${key.replace("_", " ")} =====\n$value"
@@ -558,6 +610,38 @@ private fun CineStudioScreen() {
         ).joinToString("\n")
     }
     ModuleHeader("🎬 Cine IA Studio", "Crea películas, miniseries y universos de historias. Conserva personajes y continuidad entre episodios.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Biblioteca de producciones independientes", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Guarda varias películas y miniseries sin mezclar sus personajes, biblias, materiales ni planes de rodaje. Guardar actualiza la copia con el mismo título; los demás títulos se conservan.", fontSize = 12.sp, color = Color.Gray)
+            val libraryEntries = remember(productionLibraryRaw) {
+                runCatching {
+                    val array = JSONArray(productionLibraryRaw)
+                    buildList { for (index in 0 until array.length()) array.optJSONObject(index)?.let { add(JSONObject(it.toString())) } }
+                }.getOrDefault(emptyList())
+            }
+            Button(onClick = { saveProductionToLibrary() }, modifier = Modifier.fillMaxWidth()) {
+                Text("💾 Guardar esta producción en la biblioteca")
+            }
+            ExposedDropdownMenuBox(expanded = productionLibraryExpanded, onExpandedChange = { productionLibraryExpanded = !productionLibraryExpanded }) {
+                OutlinedTextField(
+                    value = if (libraryEntries.isEmpty()) "Todavía no hay producciones guardadas" else "Abrir producción guardada (${libraryEntries.size})",
+                    onValueChange = {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(),
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(productionLibraryExpanded) }
+                )
+                ExposedDropdownMenu(expanded = productionLibraryExpanded, onDismissRequest = { productionLibraryExpanded = false }) {
+                    libraryEntries.forEach { entry ->
+                        DropdownMenuItem(
+                            text = { Text(entry.optString("title", "Producción sin título")) },
+                            onClick = { openProductionFromLibrary(entry); productionLibraryExpanded = false }
+                        )
+                    }
+                }
+            }
+            Text(libraryStatus, fontSize = 12.sp, color = Purple)
+            Text("La biblioteca se guarda en este dispositivo. Usa también el respaldo JSON para copiarla fuera del teléfono.", fontSize = 11.sp, color = Color.Gray)
+        }
+    }
     Card(shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Ruta de producción", fontWeight = FontWeight.Bold, fontSize = 18.sp)
