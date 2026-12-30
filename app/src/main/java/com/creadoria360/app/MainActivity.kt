@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Equipo", "Logística", "Control", "Calidad", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Equipo", "Logística", "Control", "Calidad", "Entregas", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -391,6 +391,7 @@ fun VideoCreatorApp() {
                         "Logística" -> ProductionLogisticsScreen(context)
                         "Control" -> ProductionControlDashboardScreen(context) { selectedSection = it }
                         "Calidad" -> ProductionQualityReviewScreen(context)
+                        "Entregas" -> ProductionDeliveryCenterScreen(context)
                         "Radar" -> RadarScreen()
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
@@ -5655,4 +5656,199 @@ private fun ProductionQualityReviewScreen(context: Context) {
         )
     }
     Text("Este centro es un registro manual de revisión: no analiza archivos audiovisuales automáticamente, no detecta defectos por IA ni certifica calidad técnica o derechos de publicación.", color = Color(0xFF8A4B00), fontSize = 11.sp)
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProductionDeliveryCenterScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val storageKey = "production_delivery_records_v1"
+    val platforms = listOf("YouTube", "TikTok", "Instagram", "Facebook", "Streaming / OTT", "Cliente", "Archivo interno", "Otro")
+    val formats = listOf("MP4", "MOV", "AVI", "WebM", "WAV", "MP3", "PNG / JPG", "PDF", "Otro")
+    val statuses = listOf("Por preparar", "En edición", "En revisión", "Listo para entregar", "Entregado", "Publicado", "Requiere cambios", "Cancelado")
+    val records = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString(storageKey, "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    fun persist() {
+        val array = JSONArray()
+        records.forEach { array.put(it) }
+        prefs.edit().putString(storageKey, array.toString()).apply()
+    }
+    var project by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("") }
+    var episode by remember { mutableStateOf("") }
+    var platform by remember { mutableStateOf(platforms.first()) }
+    var format by remember { mutableStateOf(formats.first()) }
+    var resolution by remember { mutableStateOf("1080p") }
+    var aspect by remember { mutableStateOf("16:9") }
+    var version by remember { mutableStateOf("v1") }
+    var dueDate by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf(statuses.first()) }
+    var destination by remember { mutableStateOf("") }
+    var link by remember { mutableStateOf("") }
+    var responsible by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("Todos") }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var showEditor by remember { mutableStateOf(false) }
+    var platformMenu by remember { mutableStateOf(false) }
+    var formatMenu by remember { mutableStateOf(false) }
+    var statusMenu by remember { mutableStateOf(false) }
+    var filterMenu by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("Organiza entregables y registra manualmente su preparación, entrega o publicación.") }
+
+    fun clearForm() {
+        project = ""; title = ""; episode = ""; platform = platforms.first()
+        format = formats.first(); resolution = "1080p"; aspect = "16:9"; version = "v1"
+        dueDate = ""; status = statuses.first(); destination = ""; link = ""
+        responsible = ""; notes = ""; editingId = null
+    }
+    fun editRecord(item: JSONObject) {
+        editingId = item.optString("id")
+        project = item.optString("project"); title = item.optString("title")
+        episode = item.optString("episode"); platform = item.optString("platform", platforms.first())
+        format = item.optString("format", formats.first()); resolution = item.optString("resolution", "1080p")
+        aspect = item.optString("aspect", "16:9"); version = item.optString("version", "v1")
+        dueDate = item.optString("dueDate"); status = item.optString("status", statuses.first())
+        destination = item.optString("destination"); link = item.optString("link")
+        responsible = item.optString("responsible"); notes = item.optString("notes")
+        showEditor = true
+    }
+    val visible = records.filter { filter == "Todos" || it.optString("status") == filter }
+        .sortedBy { it.optString("dueDate").ifBlank { "9999-99-99" } }
+    val pending = records.count { it.optString("status") !in listOf("Entregado", "Publicado", "Cancelado") }
+    val delivered = records.count { it.optString("status") == "Entregado" }
+    val published = records.count { it.optString("status") == "Publicado" }
+
+    ModuleHeader("📦 Centro de distribución y entregas", "Prepara entregables, especifica formatos y destinos, controla versiones y registra la entrega o publicación.")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Card(Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+            Column(Modifier.padding(11.dp)) {
+                Text("Pendientes", fontSize = 11.sp, color = Color.Gray)
+                Text(pending.toString(), fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Card(Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+            Column(Modifier.padding(11.dp)) {
+                Text("Entregados", fontSize = 11.sp, color = Color.Gray)
+                Text(delivered.toString(), fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Card(Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+            Column(Modifier.padding(11.dp)) {
+                Text("Publicados", fontSize = 11.sp, color = Color.Gray)
+                Text(published.toString(), fontSize = 23.sp, fontWeight = FontWeight.Bold, color = Purple)
+            }
+        }
+    }
+    Button(onClick = { clearForm(); showEditor = true }, modifier = Modifier.fillMaxWidth()) { Text("＋ Nuevo entregable") }
+    Box {
+        OutlinedButton(onClick = { filterMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Filtrar: $filter") }
+        DropdownMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }) {
+            (listOf("Todos") + statuses).forEach { value ->
+                DropdownMenuItem(text = { Text(value) }, onClick = { filter = value; filterMenu = false })
+            }
+        }
+    }
+    if (visible.isEmpty()) Text("Todavía no hay entregables en este filtro.", color = Color.Gray, fontSize = 13.sp)
+    visible.forEach { item ->
+        Card(shape = RoundedCornerShape(15.dp)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(item.optString("title"), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(item.optString("platform") + " · " + item.optString("format") + " · " + item.optString("status"), color = Purple, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                if (item.optString("project").isNotBlank()) Text("Proyecto: " + item.optString("project"), fontSize = 12.sp)
+                if (item.optString("episode").isNotBlank()) Text("Episodio / pieza: " + item.optString("episode"), fontSize = 12.sp)
+                Text("Versión " + item.optString("version") + " · " + item.optString("resolution") + " · " + item.optString("aspect"), fontSize = 12.sp)
+                if (item.optString("dueDate").isNotBlank()) Text("Fecha objetivo: " + item.optString("dueDate"), fontSize = 12.sp)
+                if (item.optString("destination").isNotBlank()) Text("Destino: " + item.optString("destination"), fontSize = 12.sp)
+                if (item.optString("responsible").isNotBlank()) Text("Responsable: " + item.optString("responsible"), fontSize = 12.sp)
+                if (item.optString("link").isNotBlank()) Text("Referencia: " + item.optString("link"), fontSize = 12.sp)
+                if (item.optString("notes").isNotBlank()) Text("Notas: " + item.optString("notes"), fontSize = 12.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { editRecord(item) }, modifier = Modifier.weight(1f)) { Text("Editar") }
+                    TextButton(onClick = {
+                        records.removeAll { it.optString("id") == item.optString("id") }
+                        persist()
+                        message = "Entregable eliminado."
+                    }, modifier = Modifier.weight(1f)) { Text("Eliminar") }
+                }
+            }
+        }
+    }
+    Text(message, color = Purple, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    if (showEditor) {
+        AlertDialog(
+            onDismissRequest = { showEditor = false },
+            title = { Text(if (editingId == null) "Nuevo entregable" else "Editar entregable") },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(project, { project = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Proyecto") }, singleLine = true)
+                    OutlinedTextField(title, { title = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Nombre del entregable") }, singleLine = true)
+                    OutlinedTextField(episode, { episode = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Episodio / pieza / campaña") }, singleLine = true)
+                    Box {
+                        OutlinedButton(onClick = { platformMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Plataforma: $platform") }
+                        DropdownMenu(expanded = platformMenu, onDismissRequest = { platformMenu = false }) {
+                            platforms.forEach { value -> DropdownMenuItem(text = { Text(value) }, onClick = { platform = value; platformMenu = false }) }
+                        }
+                    }
+                    Box {
+                        OutlinedButton(onClick = { formatMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Formato: $format") }
+                        DropdownMenu(expanded = formatMenu, onDismissRequest = { formatMenu = false }) {
+                            formats.forEach { value -> DropdownMenuItem(text = { Text(value) }, onClick = { format = value; formatMenu = false }) }
+                        }
+                    }
+                    OutlinedTextField(resolution, { resolution = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Resolución (ej. 1080p, 4K)") }, singleLine = true)
+                    OutlinedTextField(aspect, { aspect = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Relación de aspecto (ej. 16:9, 9:16)") }, singleLine = true)
+                    OutlinedTextField(version, { version = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Versión (ej. v1, final)") }, singleLine = true)
+                    OutlinedTextField(dueDate, { dueDate = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fecha objetivo (AAAA-MM-DD, opcional)") }, singleLine = true)
+                    Box {
+                        OutlinedButton(onClick = { statusMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Estado: $status") }
+                        DropdownMenu(expanded = statusMenu, onDismissRequest = { statusMenu = false }) {
+                            statuses.forEach { value -> DropdownMenuItem(text = { Text(value) }, onClick = { status = value; statusMenu = false }) }
+                        }
+                    }
+                    OutlinedTextField(destination, { destination = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Destino / carpeta / canal") }, singleLine = true)
+                    OutlinedTextField(link, { link = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Enlace de referencia (opcional)") }, singleLine = true)
+                    OutlinedTextField(responsible, { responsible = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Responsable") }, singleLine = true)
+                    OutlinedTextField(notes, { notes = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Notas y requisitos de entrega") }, minLines = 2)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val validDate = dueDate.isBlank() || runCatching { java.time.LocalDate.parse(dueDate.trim()) }.isSuccess
+                    val validLink = link.isBlank() || runCatching {
+                        val uri = android.net.Uri.parse(link.trim())
+                        uri.scheme in listOf("https", "http") && !uri.host.isNullOrBlank()
+                    }.getOrDefault(false)
+                    if (title.isBlank()) message = "Escribe el nombre del entregable."
+                    else if (!validDate) message = "La fecha debe existir y usar el formato AAAA-MM-DD."
+                    else if (!validLink) message = "El enlace debe comenzar con http:// o https:// y tener un dominio."
+                    else {
+                        val id = editingId ?: java.util.UUID.randomUUID().toString()
+                        val record = JSONObject().put("id", id).put("project", project.trim())
+                            .put("title", title.trim()).put("episode", episode.trim()).put("platform", platform)
+                            .put("format", format).put("resolution", resolution.trim()).put("aspect", aspect.trim())
+                            .put("version", version.trim()).put("dueDate", dueDate.trim()).put("status", status)
+                            .put("destination", destination.trim()).put("link", link.trim())
+                            .put("responsible", responsible.trim()).put("notes", notes.trim())
+                            .put("updatedAt", System.currentTimeMillis())
+                        val index = records.indexOfFirst { it.optString("id") == id }
+                        if (index >= 0) records[index] = record else records.add(record)
+                        persist()
+                        message = if (editingId == null) "Entregable guardado en este dispositivo." else "Entregable actualizado."
+                        clearForm()
+                        showEditor = false
+                    }
+                }) { Text("Guardar") }
+            },
+            dismissButton = { TextButton(onClick = { showEditor = false; clearForm() }) { Text("Cancelar") } }
+        )
+    }
+    Text("Seguimiento manual: no sube archivos, no publica automáticamente ni verifica requisitos o aceptación de las plataformas. El enlace es una referencia informativa.", color = Color(0xFF8A4B00), fontSize = 11.sp)
 }
