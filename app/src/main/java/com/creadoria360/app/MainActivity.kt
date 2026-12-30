@@ -404,6 +404,7 @@ private fun CineStudioScreen() {
     var masterBible by remember { mutableStateOf(prefs.getString("cine_master_bible_v1", "") ?: "") }
     var continuityNotes by remember { mutableStateOf(prefs.getString("cine_continuity_notes_v1", "") ?: "") }
     var episodeFocus by remember { mutableStateOf(prefs.getString("cine_episode_focus_v1", "") ?: "") }
+    var productionPlan by remember { mutableStateOf(prefs.getString("cine_shooting_plan_v1", "") ?: "") }
     var result by remember { mutableStateOf(prefs.getString("cine_outline", "") ?: "") }
     val artifacts = remember {
         mutableStateMapOf<String, String>().apply {
@@ -456,6 +457,7 @@ private fun CineStudioScreen() {
             .putString("cine_master_bible_v1", masterBible)
             .putString("cine_continuity_notes_v1", continuityNotes)
             .putString("cine_episode_focus_v1", episodeFocus)
+            .putString("cine_shooting_plan_v1", productionPlan)
             .putString("cine_outline", result)
             .putString("cine_artifacts_v1", JSONObject().apply {
                 artifacts.forEach { (key, value) -> put(key, value) }
@@ -488,6 +490,9 @@ private fun CineStudioScreen() {
             "",
             "EPISODIO O SECUENCIA ACTUAL",
             episodeFocus,
+            "",
+            "PLAN DE RODAJE",
+            productionPlan,
             "",
             "ESQUEMA PRINCIPAL",
             result,
@@ -562,6 +567,8 @@ private fun CineStudioScreen() {
             OutlinedTextField(masterBible, { masterBible = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Canon: mundo, reglas y decisiones inamovibles") }, placeholder = { Text("Época, lugares, reglas del universo, tono, historia previa y hechos que no deben cambiar") })
             OutlinedTextField(continuityNotes, { continuityNotes = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Registro de continuidad") }, placeholder = { Text("Qué ocurrió, estado de cada personaje, objetos, heridas, relaciones y cabos pendientes") })
             OutlinedTextField(episodeFocus, { episodeFocus = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Episodio o secuencia que desarrollaremos") }, placeholder = { Text("Ej. Episodio 2: el grupo llega a Guadalajara y descubre una pista") })
+            Text("Plan de rodaje editable", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            OutlinedTextField(productionPlan, { productionPlan = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("Calendario, escenas y necesidades de producción") }, placeholder = { Text("Orden de rodaje, localización, INT/EXT, día/noche, elenco, utilería, vestuario, equipo, duración estimada y pendientes…") })
             Text("Producción asistida por IA", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             ExposedDropdownMenuBox(expanded = aiTaskMenu, onExpandedChange = { aiTaskMenu = !aiTaskMenu }) {
                 OutlinedTextField(aiTask.title, {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(),
@@ -593,6 +600,7 @@ private fun CineStudioScreen() {
                             BIBLIA MAESTRA / CANON: $masterBible
                             REGISTRO DE CONTINUIDAD: $continuityNotes
                             EPISODIO O SECUENCIA ACTUAL: $episodeFocus
+                            PLAN DE RODAJE EXISTENTE: $productionPlan
                             INSTRUCCIÓN: respeta el canon y el registro; si detectas contradicciones, enuméralas y propone cómo resolverlas sin modificar datos silenciosamente.
                             $directorContext
                             Desarrolla esta solicitud como parte de una producción audiovisual coherente. No sobrescribas ni contradigas decisiones previas sin señalarlo.
@@ -603,6 +611,7 @@ private fun CineStudioScreen() {
                             AiTask.PROJECT_BIBLE -> masterBible = result
                             AiTask.CHARACTERS, AiTask.CHARACTER_SHEETS -> characters = result
                             AiTask.SCENE_BREAKDOWN -> continuityNotes = (continuityNotes + "\n\n" + "DESGLOSE DE ESCENAS:\n" + result).trim()
+                            AiTask.PRODUCTION_PLAN -> productionPlan = result
                             else -> Unit
                         }
                         artifacts[aiTask.name] = result
