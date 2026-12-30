@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -383,6 +383,7 @@ fun VideoCreatorApp() {
                         "Radar" -> RadarScreen()
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
+                        "Kit de medios" -> CreatorMediaKitScreen(context)
                         "Ajustes" -> SettingsScreen(context, savedProjects)
                     }
                 }
@@ -2788,6 +2789,134 @@ private fun SigningIdentityCard(context: Context) {
             }, modifier = Modifier.fillMaxWidth()) { Text("Compartir / guardar huella digital") }
             Text("Esta huella es pública y permite comparar certificados; no recupera la clave privada. El keystore original debe conservarse cifrado fuera del teléfono y del repositorio.", fontSize = 12.sp, color = Color(0xFF8A4B00))
             Text("Documentación: repositorio / signing / RESGUARDO_FACIL.md", fontSize = 11.sp, color = Color.Gray)
+        }
+    }
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CreatorMediaKitScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    var creatorName by remember { mutableStateOf(prefs.getString("media_kit_creator_name", "") ?: "") }
+    var bio by remember { mutableStateOf(prefs.getString("media_kit_bio", "") ?: "") }
+    var niche by remember { mutableStateOf(prefs.getString("media_kit_niche", "") ?: "") }
+    var location by remember { mutableStateOf(prefs.getString("media_kit_location", "") ?: "") }
+    var platforms by remember { mutableStateOf(prefs.getString("media_kit_platforms", "") ?: "") }
+    var audience by remember { mutableStateOf(prefs.getString("media_kit_audience", "") ?: "") }
+    var formats by remember { mutableStateOf(prefs.getString("media_kit_formats", "Videos cortos, Reels, Shorts, historias") ?: "Videos cortos, Reels, Shorts, historias") }
+    var contact by remember { mutableStateOf(prefs.getString("media_kit_contact", "") ?: "") }
+    var website by remember { mutableStateOf(prefs.getString("media_kit_website", "") ?: "") }
+    var status by remember { mutableStateOf("Completa tu perfil y prepara una presentación para marcas.") }
+    val metrics = remember {
+        runCatching {
+            val saved = JSONArray(prefs.getString("publishing_campaign_metrics_v1", "[]") ?: "[]")
+            buildList { for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) } }
+        }.getOrDefault(emptyList())
+    }
+    val totalViews = metrics.sumOf { it.optLong("views", 0L).coerceAtLeast(0L) }
+    val totalInteractions = metrics.sumOf { it.optLong("interactions", 0L).coerceAtLeast(0L) }
+    val totalClicks = metrics.sumOf { it.optLong("clicks", 0L).coerceAtLeast(0L) }
+    val mediaText = buildString {
+        appendLine("KIT DE MEDIOS — CREADOR IA 360")
+        appendLine()
+        appendLine("CREADOR / PROYECTO: ${creatorName.ifBlank { "Por completar" }}")
+        appendLine("BIOGRAFÍA: ${bio.ifBlank { "Por completar" }}")
+        appendLine("NICHO: ${niche.ifBlank { "Por completar" }}")
+        if (location.isNotBlank()) appendLine("UBICACIÓN: $location")
+        appendLine()
+        appendLine("PLATAFORMAS: ${platforms.ifBlank { "Por completar" }}")
+        appendLine("AUDIENCIA: ${audience.ifBlank { "Descripción pendiente" }}")
+        appendLine()
+        appendLine("RESULTADOS REGISTRADOS (datos manuales)")
+        appendLine("Vistas / reproducciones: $totalViews")
+        appendLine("Interacciones: $totalInteractions")
+        appendLine("Clics: $totalClicks")
+        appendLine("Registros de medición: ${metrics.size}")
+        appendLine()
+        appendLine("FORMATOS Y COLABORACIONES")
+        appendLine(formats.ifBlank { "Por definir" })
+        appendLine()
+        appendLine("CONTACTO: ${contact.ifBlank { "Por completar" }}")
+        if (website.isNotBlank()) appendLine("SITIO / PORTAFOLIO: $website")
+        appendLine()
+        appendLine("Las métricas son registros manuales guardados en la aplicación; no representan estadísticas verificadas ni datos en tiempo real de las plataformas.")
+    }
+    val exportMediaKit = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(mediaText.toByteArray(Charsets.UTF_8)) }
+            }.onSuccess {
+                status = "Kit de medios exportado como archivo de texto."
+                Toast.makeText(context, "Kit de medios exportado", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                status = "No se pudo exportar el archivo. Inténtalo otra vez."
+            }
+        }
+    }
+    LaunchedEffect(creatorName, bio, niche, location, platforms, audience, formats, contact, website) {
+        prefs.edit()
+            .putString("media_kit_creator_name", creatorName)
+            .putString("media_kit_bio", bio)
+            .putString("media_kit_niche", niche)
+            .putString("media_kit_location", location)
+            .putString("media_kit_platforms", platforms)
+            .putString("media_kit_audience", audience)
+            .putString("media_kit_formats", formats)
+            .putString("media_kit_contact", contact)
+            .putString("media_kit_website", website)
+            .apply()
+    }
+
+    ModuleHeader("📣 Kit de medios para creadores", "Prepara una presentación profesional para marcas con tu perfil, audiencia, formatos y resultados registrados.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Perfil del creador", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            OutlinedTextField(creatorName, { creatorName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Nombre del creador o proyecto") }, singleLine = true)
+            OutlinedTextField(bio, { bio = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Biografía breve") }, minLines = 3)
+            OutlinedTextField(niche, { niche = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Temática / nicho") }, placeholder = { Text("Comedia, cine, viajes, educación...") }, singleLine = true)
+            OutlinedTextField(location, { location = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Ciudad o región (opcional)") }, singleLine = true)
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Audiencia y plataformas", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            OutlinedTextField(platforms, { platforms = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Redes y enlaces de perfiles") }, placeholder = { Text("YouTube, TikTok, Instagram...") }, minLines = 2)
+            OutlinedTextField(audience, { audience = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Descripción de audiencia") }, placeholder = { Text("Público al que llega tu contenido; agrega rangos o datos que conozcas.") }, minLines = 3)
+            Text("Resultados guardados en Publicar", fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Vistas registradas"); Text(totalViews.toString(), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Interacciones"); Text(totalInteractions.toString(), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Clics"); Text(totalClicks.toString(), fontWeight = FontWeight.Bold) }
+            Text("${metrics.size} medición(es) manual(es). No hay conexión automática ni verificación con redes sociales.", fontSize = 12.sp, color = Color(0xFF8A4B00))
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Colaboraciones y contacto", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            OutlinedTextField(formats, { formats = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Formatos y entregables disponibles") }, minLines = 3)
+            OutlinedTextField(contact, { contact = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Correo o contacto comercial") }, singleLine = true)
+            OutlinedTextField(website, { website = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Portafolio o sitio web (opcional)") }, singleLine = true)
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Vista previa del kit", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(mediaText, fontSize = 13.sp, lineHeight = 19.sp)
+            Button(onClick = {
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "Kit de medios — ${creatorName.ifBlank { "Creador IA 360" }}")
+                    putExtra(Intent.EXTRA_TEXT, mediaText)
+                }
+                context.startActivity(Intent.createChooser(share, "Compartir kit de medios"))
+            }, modifier = Modifier.fillMaxWidth()) { Text("Compartir kit de medios") }
+            OutlinedButton(onClick = {
+                val fileName = "Kit_medios_${creatorName.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "Creador" }}.txt"
+                exportMediaKit.launch(fileName)
+            }, modifier = Modifier.fillMaxWidth()) { Text("Exportar kit como .txt") }
+            Text(status, color = Purple, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
         }
     }
 }
