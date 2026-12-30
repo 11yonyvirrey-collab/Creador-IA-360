@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -383,6 +383,7 @@ fun VideoCreatorApp() {
                         "Continuidad" -> ProductionContinuityCenterScreen(context)
                     "Guiones" -> ScriptSceneCenterScreen(context)
                         "Storyboard" -> StoryboardPlanningScreen(context)
+                        "Fichas" -> ProductionSceneDossierScreen(context)
                         "Radar" -> RadarScreen()
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
@@ -3384,6 +3385,139 @@ private fun ScriptSceneCenterScreen(context: Context) {
     Text("Los guiones se guardan localmente en este dispositivo. El centro organiza fichas y versiones declaradas; no genera diálogos automáticamente ni sincroniza archivos externos.", color = Color.Gray, fontSize = 11.sp)
 }
 
+
+
+@Composable
+private fun ProductionSceneDossierScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    var refreshKey by remember { mutableStateOf(0) }
+    val scripts = remember(refreshKey) {
+        runCatching {
+            val array = JSONArray(prefs.getString("production_scripts_v1", "[]") ?: "[]")
+            buildList {
+                for (i in 0 until array.length()) {
+                    val o = array.optJSONObject(i) ?: continue
+                    add(o)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+    val shots = remember(refreshKey) {
+        runCatching {
+            val array = JSONArray(prefs.getString("production_storyboard_shots_v1", "[]") ?: "[]")
+            buildList {
+                for (i in 0 until array.length()) {
+                    val o = array.optJSONObject(i) ?: continue
+                    add(o)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+    val continuity = remember(refreshKey) {
+        runCatching {
+            val array = JSONArray(prefs.getString("production_continuity_records_v1", "[]") ?: "[]")
+            buildList {
+                for (i in 0 until array.length()) {
+                    val o = array.optJSONObject(i) ?: continue
+                    add(o)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+    val projects = remember(scripts, shots, continuity) {
+        (scripts.map { it.optString("project").trim() } +
+            shots.map { it.optString("project").trim() } +
+            continuity.map { it.optString("project").trim() })
+            .filter { it.isNotBlank() }.distinct().sorted()
+    }
+    var selectedProject by remember(projects) {
+        mutableStateOf(projects.firstOrNull() ?: (prefs.getString("cine_title", "") ?: "").ifBlank { "Todos los proyectos" })
+    }
+    val projectScripts = scripts.filter { selectedProject == "Todos los proyectos" || it.optString("project").trim().equals(selectedProject, true) }
+        .sortedWith(compareBy<JSONObject> { it.optString("episode") }.thenBy { it.optString("sceneNumber") })
+    val projectShots = shots.filter { selectedProject == "Todos los proyectos" || it.optString("project").trim().equals(selectedProject, true) }
+        .sortedWith(compareBy<JSONObject> { it.optString("episode") }.thenBy { it.optString("scene") }.thenBy { it.optString("number") })
+    val projectContinuity = continuity.filter { selectedProject == "Todos los proyectos" || it.optString("project").trim().equals(selectedProject, true) }
+    ModuleHeader("🎬 Fichas integradas de producción", "Reúne guion, storyboard y continuidad en una vista de trabajo por proyecto, sin duplicar los datos originales.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Resumen del proyecto", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Escenas: ${projectScripts.size} · Planos: ${projectShots.size} · Referencias de continuidad: ${projectContinuity.size}", fontSize = 12.sp)
+            Text("Los datos se leen de los tres centros existentes. Edita cada elemento desde su módulo original.", color = Color.Gray, fontSize = 12.sp)
+            OutlinedButton(onClick = { refreshKey++ }, modifier = Modifier.fillMaxWidth()) { Text("Actualizar información") }
+        }
+    }
+    if (projects.isNotEmpty()) {
+        Text("Proyecto", fontWeight = FontWeight.SemiBold)
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            projects.forEach { name ->
+                FilterChip(selected = selectedProject == name, onClick = { selectedProject = name }, label = { Text(name) })
+            }
+            FilterChip(selected = selectedProject == "Todos los proyectos", onClick = { selectedProject = "Todos los proyectos" }, label = { Text("Todos los proyectos") })
+        }
+    }
+    if (projectScripts.isEmpty() && projectShots.isEmpty() && projectContinuity.isEmpty()) {
+        Card(shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("Todavía no hay material de producción", fontWeight = FontWeight.Bold)
+                Text("Añade escenas en Guiones, planos en Storyboard y referencias en Continuidad. Aquí aparecerán reunidos por proyecto.", color = Color.Gray, fontSize = 13.sp)
+            }
+        }
+    }
+    if (projectScripts.isNotEmpty()) {
+        Text("Guion y escenas", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        projectScripts.forEach { sceneItem ->
+            val episode = sceneItem.optString("episode")
+            val sceneNo = sceneItem.optString("sceneNumber")
+            val sceneShots = projectShots.filter {
+                it.optString("episode").equals(episode, true) &&
+                    it.optString("scene").equals(sceneNo, true)
+            }
+            Card(shape = RoundedCornerShape(14.dp)) {
+                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("Episodio ${episode.ifBlank { "—" }} · Escena ${sceneNo.ifBlank { "—" }} · ${sceneItem.optString("title")}", fontWeight = FontWeight.Bold)
+                    Text("Estado: ${sceneItem.optString("status", "Borrador")} · Versión: ${sceneItem.optString("version", "1")}", color = Purple, fontSize = 12.sp)
+                    if (sceneItem.optString("location").isNotBlank()) Text("Localización: ${sceneItem.optString("location")} · ${sceneItem.optString("timeOfDay")}", fontSize = 12.sp)
+                    if (sceneItem.optString("characters").isNotBlank()) Text("Personajes: ${sceneItem.optString("characters")}", fontSize = 12.sp)
+                    if (sceneItem.optString("action").isNotBlank()) Text("Acción: ${sceneItem.optString("action")}", fontSize = 13.sp)
+                    if (sceneItem.optString("dialogue").isNotBlank()) Text("Diálogo:\n${sceneItem.optString("dialogue")}", fontSize = 13.sp)
+                    Divider()
+                    Text("Storyboard vinculado: ${sceneShots.size} planos", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    sceneShots.forEach { shot ->
+                        Text("• ${shot.optString("number").ifBlank { "Plano" }} — ${shot.optString("title")} | ${shot.optString("framing")} | ${shot.optString("angle")} | ${shot.optString("movement")}", fontSize = 12.sp)
+                        if (shot.optString("visual").isNotBlank()) Text("  Referencia: ${shot.optString("visual")}", fontSize = 12.sp, color = Color.Gray)
+                    }
+                }
+            }
+        }
+    }
+    if (projectShots.isNotEmpty() && projectScripts.isEmpty()) {
+        Text("Planos de storyboard", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        projectShots.forEach { shot ->
+            Card(shape = RoundedCornerShape(13.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("${shot.optString("title")} · Plano ${shot.optString("number")}", fontWeight = FontWeight.Bold)
+                    Text("Episodio ${shot.optString("episode")} · Escena ${shot.optString("scene")} · ${shot.optString("framing")} · ${shot.optString("movement")}", fontSize = 12.sp)
+                }
+            }
+        }
+    }
+    if (projectContinuity.isNotEmpty()) {
+        Text("Referencias de continuidad", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        projectContinuity.forEach { record ->
+            Card(shape = RoundedCornerShape(13.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("${record.optString("type")} · ${record.optString("name")}", fontWeight = FontWeight.Bold)
+                    if (record.optString("episodeScene").isNotBlank()) Text("Referencia: ${record.optString("episodeScene")}", fontSize = 12.sp)
+                    if (record.optString("appearance").isNotBlank()) Text("Apariencia: ${record.optString("appearance")}", fontSize = 12.sp)
+                    if (record.optString("voice").isNotBlank()) Text("Voz: ${record.optString("voice")}", fontSize = 12.sp)
+                    if (record.optString("notes").isNotBlank()) Text(record.optString("notes"), fontSize = 12.sp)
+                }
+            }
+        }
+    }
+    Text("Esta vista consolida información existente y es de solo lectura. No modifica guiones, planos ni fichas originales; los cambios se realizan en sus módulos respectivos. La asociación de planos utiliza proyecto, episodio y número de escena.", color = Color.Gray, fontSize = 11.sp)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
