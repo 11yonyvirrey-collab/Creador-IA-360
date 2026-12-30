@@ -405,6 +405,10 @@ private fun CineStudioScreen() {
     var continuityNotes by remember { mutableStateOf(prefs.getString("cine_continuity_notes_v1", "") ?: "") }
     var episodeFocus by remember { mutableStateOf(prefs.getString("cine_episode_focus_v1", "") ?: "") }
     var productionPlan by remember { mutableStateOf(prefs.getString("cine_shooting_plan_v1", "") ?: "") }
+    var budgetLimit by remember { mutableStateOf(prefs.getString("cine_budget_limit_v1", "0") ?: "0") }
+    var expenseLog by remember { mutableStateOf(prefs.getString("cine_expense_log_v1", "") ?: "") }
+    var resourcePlan by remember { mutableStateOf(prefs.getString("cine_resource_plan_v1", "") ?: "") }
+    var freeAlternatives by remember { mutableStateOf(prefs.getString("cine_free_alternatives_v1", "Priorizar locaciones públicas permitidas, luz natural, equipo prestado, herramientas gratuitas y talento voluntario con acuerdos claros.") ?: "") }
     var result by remember { mutableStateOf(prefs.getString("cine_outline", "") ?: "") }
     val artifacts = remember {
         mutableStateMapOf<String, String>().apply {
@@ -463,6 +467,8 @@ private fun CineStudioScreen() {
                     put("episodes", episodes); put("premise", premise); put("characters", characters)
                     put("masterBible", masterBible); put("continuityNotes", continuityNotes)
                     put("episodeFocus", episodeFocus); put("productionPlan", productionPlan)
+                    put("budgetLimit", budgetLimit); put("expenseLog", expenseLog)
+                    put("resourcePlan", resourcePlan); put("freeAlternatives", freeAlternatives)
                     put("outline", result); put("ideas", ideas)
                     put("artifacts", JSONObject().apply { artifacts.forEach { (key, value) -> put(key, value) } })
                     put("stageProgress", JSONObject().apply { productionStages.forEach { put(it, completedStages[it] == true) } })
@@ -488,6 +494,8 @@ private fun CineStudioScreen() {
                 premise = backup.optString("premise", ""); characters = backup.optString("characters", "")
                 masterBible = backup.optString("masterBible", ""); continuityNotes = backup.optString("continuityNotes", "")
                 episodeFocus = backup.optString("episodeFocus", ""); productionPlan = backup.optString("productionPlan", "")
+                budgetLimit = backup.optString("budgetLimit", "0"); expenseLog = backup.optString("expenseLog", "")
+                resourcePlan = backup.optString("resourcePlan", ""); freeAlternatives = backup.optString("freeAlternatives", "")
                 result = backup.optString("outline", ""); ideas = backup.optString("ideas", "")
                 artifacts.clear()
                 val savedArtifacts = backup.optJSONObject("artifacts") ?: JSONObject()
@@ -511,6 +519,8 @@ private fun CineStudioScreen() {
             .putString("cine_continuity_notes_v1", continuityNotes)
             .putString("cine_episode_focus_v1", episodeFocus)
             .putString("cine_shooting_plan_v1", productionPlan)
+            .putString("cine_budget_limit_v1", budgetLimit).putString("cine_expense_log_v1", expenseLog)
+            .putString("cine_resource_plan_v1", resourcePlan).putString("cine_free_alternatives_v1", freeAlternatives)
             .putString("cine_outline", result)
             .putString("cine_artifacts_v1", JSONObject().apply {
                 artifacts.forEach { (key, value) -> put(key, value) }
@@ -525,7 +535,9 @@ private fun CineStudioScreen() {
         put("title", title); put("formatType", format); put("genre", genre); put("episodes", episodes)
         put("premise", premise); put("characters", characters); put("masterBible", masterBible)
         put("continuityNotes", continuityNotes); put("episodeFocus", episodeFocus)
-        put("productionPlan", productionPlan); put("outline", result); put("ideas", ideas)
+        put("productionPlan", productionPlan); put("budgetLimit", budgetLimit); put("expenseLog", expenseLog)
+        put("resourcePlan", resourcePlan); put("freeAlternatives", freeAlternatives)
+        put("outline", result); put("ideas", ideas)
         put("artifacts", JSONObject().apply { artifacts.forEach { (key, value) -> put(key, value) } })
         put("stageProgress", JSONObject().apply { productionStages.forEach { put(it, completedStages[it] == true) } })
     }
@@ -556,7 +568,10 @@ private fun CineStudioScreen() {
         episodes = data.optString("episodes", "6 episodios"); premise = data.optString("premise", "")
         characters = data.optString("characters", ""); masterBible = data.optString("masterBible", "")
         continuityNotes = data.optString("continuityNotes", ""); episodeFocus = data.optString("episodeFocus", "")
-        productionPlan = data.optString("productionPlan", ""); result = data.optString("outline", "")
+        productionPlan = data.optString("productionPlan", "")
+        budgetLimit = data.optString("budgetLimit", "0"); expenseLog = data.optString("expenseLog", "")
+        resourcePlan = data.optString("resourcePlan", ""); freeAlternatives = data.optString("freeAlternatives", "")
+        result = data.optString("outline", "")
         ideas = data.optString("ideas", "")
         artifacts.clear()
         val savedArtifacts = data.optJSONObject("artifacts") ?: JSONObject()
@@ -598,6 +613,11 @@ private fun CineStudioScreen() {
             "",
             "PLAN DE RODAJE",
             productionPlan,
+            "",
+            "PRESUPUESTO MÁXIMO (MXN)", budgetLimit,
+            "REGISTRO DE GASTOS (MXN)", expenseLog,
+            "RECURSOS Y MATERIALES", resourcePlan,
+            "ALTERNATIVAS GRATUITAS", freeAlternatives,
             "",
             "ESQUEMA PRINCIPAL",
             result,
@@ -706,6 +726,19 @@ private fun CineStudioScreen() {
             OutlinedTextField(episodeFocus, { episodeFocus = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Episodio o secuencia que desarrollaremos") }, placeholder = { Text("Ej. Episodio 2: el grupo llega a Guadalajara y descubre una pista") })
             Text("Plan de rodaje editable", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             OutlinedTextField(productionPlan, { productionPlan = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("Calendario, escenas y necesidades de producción") }, placeholder = { Text("Orden de rodaje, localización, INT/EXT, día/noche, elenco, utilería, vestuario, equipo, duración estimada y pendientes…") })
+            Text("Presupuesto y control de recursos", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Controla los costos en pesos mexicanos. Escribe cada gasto en una línea con este formato: concepto | cantidad. Ejemplo: transporte | 150", fontSize = 12.sp, color = Color.Gray)
+            OutlinedTextField(budgetLimit, { budgetLimit = it; persist() }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Presupuesto máximo (MXN)") })
+            OutlinedTextField(expenseLog, { expenseLog = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Registro de gastos: concepto | MXN") }, placeholder = { Text("Transporte | 150\nUtilería | 80\nAlimentos | 0") })
+            val spentTotal = expenseLog.lines().sumOf { line ->
+                line.substringAfterLast("|", "").trim().replace(",", ".").toDoubleOrNull()?.takeIf { it >= 0 } ?: 0.0
+            }
+            val budgetTotal = budgetLimit.trim().replace(",", ".").toDoubleOrNull()?.takeIf { it >= 0 } ?: 0.0
+            val remaining = budgetTotal - spentTotal
+            Text("Gastado registrado: $%.2f MXN".format(java.util.Locale("es", "MX"), spentTotal), fontWeight = FontWeight.SemiBold)
+            Text("Disponible estimado: $%.2f MXN".format(java.util.Locale("es", "MX"), remaining), color = if (remaining < 0) Color(0xFFB3261E) else Purple, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(resourcePlan, { resourcePlan = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Recursos, equipo y materiales") }, placeholder = { Text("Cámara, micrófonos, transporte, locaciones, vestuario, utilería, personal…") })
+            OutlinedTextField(freeAlternatives, { freeAlternatives = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Alternativas gratuitas o de bajo costo") })
             Text("Producción asistida por IA", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             ExposedDropdownMenuBox(expanded = aiTaskMenu, onExpandedChange = { aiTaskMenu = !aiTaskMenu }) {
                 OutlinedTextField(aiTask.title, {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(),
