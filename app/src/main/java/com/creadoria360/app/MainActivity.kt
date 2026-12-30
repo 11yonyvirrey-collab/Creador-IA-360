@@ -450,6 +450,59 @@ private fun CineStudioScreen() {
     val aiEngine = AiEngine.values().firstOrNull { it.name == (prefs.getString("ai_engine", "AUTO") ?: "AUTO") } ?: AiEngine.AUTO
     val aiBackendUrl = prefs.getString("gemini_backend_url", "") ?: ""
     val aiBackendToken = prefs.getString("gemini_backend_token", "") ?: ""
+    var productionBackupStatus by remember { mutableStateOf("Exporta una copia JSON para conservar la producción completa fuera del teléfono.") }
+    val exportProductionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                val backup = JSONObject().apply {
+                    put("format", "creador-ia-360-cine-production")
+                    put("schemaVersion", 1)
+                    put("title", title); put("formatType", format); put("genre", genre)
+                    put("episodes", episodes); put("premise", premise); put("characters", characters)
+                    put("masterBible", masterBible); put("continuityNotes", continuityNotes)
+                    put("episodeFocus", episodeFocus); put("productionPlan", productionPlan)
+                    put("outline", result); put("ideas", ideas)
+                    put("artifacts", JSONObject().apply { artifacts.forEach { (key, value) -> put(key, value) } })
+                    put("stageProgress", JSONObject().apply { productionStages.forEach { put(it, completedStages[it] == true) } })
+                }
+                context.contentResolver.openOutputStream(uri)?.use { it.write(backup.toString(2).toByteArray(Charsets.UTF_8)) }
+                    ?: error("No se pudo abrir el archivo de destino.")
+                productionBackupStatus = "Copia de la producción exportada correctamente."
+            }.onFailure { productionBackupStatus = "No se pudo exportar: ${it.message ?: "error de archivo"}" }
+        }
+    }
+    val importProductionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ?: error("No se pudo leer el archivo.")
+                val backup = JSONObject(raw)
+                require(backup.optString("format") == "creador-ia-360-cine-production") { "El archivo no es una copia de Cine IA Studio." }
+                require(backup.optInt("schemaVersion") == 1) { "Versión de copia no compatible." }
+                title = backup.optString("title", title); format = backup.optString("formatType", format)
+                genre = backup.optString("genre", genre); episodes = backup.optString("episodes", episodes)
+                premise = backup.optString("premise", ""); characters = backup.optString("characters", "")
+                masterBible = backup.optString("masterBible", ""); continuityNotes = backup.optString("continuityNotes", "")
+                episodeFocus = backup.optString("episodeFocus", ""); productionPlan = backup.optString("productionPlan", "")
+                result = backup.optString("outline", ""); ideas = backup.optString("ideas", "")
+                artifacts.clear()
+                val savedArtifacts = backup.optJSONObject("artifacts") ?: JSONObject()
+                val keys = savedArtifacts.keys()
+                while (keys.hasNext()) { val key = keys.next(); artifacts[key] = savedArtifacts.optString(key) }
+                val savedStages = backup.optJSONObject("stageProgress") ?: JSONObject()
+                productionStages.forEach { completedStages[it] = savedStages.optBoolean(it, false) }
+                persist()
+                prefs.edit().putString("cine_stage_progress_v1", JSONObject().apply {
+                    productionStages.forEach { put(it, completedStages[it] == true) }
+                }.toString()).apply()
+                productionBackupStatus = "Producción restaurada. Revisa el contenido y continúa trabajando."
+            }.onFailure { productionBackupStatus = "No se pudo restaurar: ${it.message ?: "archivo no válido"}" }
+        }
+    }
     fun persist() {
         prefs.edit().putString("cine_title", title).putString("cine_format", format)
             .putString("cine_genre", genre).putString("cine_episodes", episodes)
@@ -682,6 +735,19 @@ private fun CineStudioScreen() {
                 Text("Laboratorio de ideas", fontWeight = FontWeight.Bold)
                 Text(ideas, fontSize = 13.sp, lineHeight = 19.sp)
             }
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Respaldo completo de Cine IA Studio", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("La copia incluye biblia, personajes, continuidad, plan de rodaje, materiales de IA, ideas y avance de etapas. Guardarla fuera del teléfono ayuda a recuperar la producción.", fontSize = 12.sp, color = Color.Gray)
+            Button(onClick = { persist(); exportProductionLauncher.launch("Cine-IA-360-${title.replace(Regex("[^A-Za-z0-9_-]"), "_")}.json") }, modifier = Modifier.fillMaxWidth()) {
+                Text("Exportar respaldo completo (JSON)")
+            }
+            OutlinedButton(onClick = { importProductionLauncher.launch(arrayOf("application/json", "text/json", "text/plain")) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Restaurar producción desde JSON")
+            }
+            Text(productionBackupStatus, fontSize = 12.sp, color = Purple)
         }
     }
     OutlinedButton(onClick = {
