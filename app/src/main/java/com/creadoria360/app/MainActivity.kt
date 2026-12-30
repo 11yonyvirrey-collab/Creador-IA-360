@@ -792,6 +792,87 @@ private fun SettingsScreen(context: Context) {
     var notifications by remember { mutableStateOf(prefs.getBoolean("notifications", true)) }
     var backups by remember { mutableStateOf(prefs.getBoolean("local_backups", true)) }
     var diagnostics by remember { mutableStateOf(prefs.getBoolean("diagnostics", true)) }
+    var backupStatus by remember { mutableStateOf("Exporta una copia de tus proyectos para conservarla fuera del teléfono.") }
+
+    val exportProjectsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                val projects = readProjects(context)
+                val array = JSONArray()
+                projects.forEach { project ->
+                    array.put(JSONObject().apply {
+                        put("name", project.name)
+                        put("prompt", project.prompt)
+                        put("style", project.style)
+                        put("duration", project.duration)
+                        put("voice", project.voice)
+                        put("script", project.script)
+                    })
+                }
+                val backup = JSONObject().apply {
+                    put("format", "creador-ia-360-project-backup")
+                    put("schemaVersion", 1)
+                    put("package", context.packageName)
+                    put("createdAt", System.currentTimeMillis())
+                    put("projects", array)
+                }
+                context.contentResolver.openOutputStream(uri)?.use {
+                    it.write(backup.toString(2).toByteArray(Charsets.UTF_8))
+                } ?: error("No se pudo abrir el archivo de destino.")
+                backupStatus = "Copia exportada: ${projects.size} proyecto(s)."
+                Toast.makeText(context, backupStatus, Toast.LENGTH_LONG).show()
+            }.onFailure {
+                backupStatus = "No se pudo exportar la copia: ${it.message ?: "error desconocido"}"
+                Toast.makeText(context, backupStatus, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    val importProjectsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ?: error("No se pudo leer el archivo.")
+                val backup = JSONObject(raw)
+                require(backup.optString("format") == "creador-ia-360-project-backup") {
+                    "El archivo no pertenece a una copia de Creador IA 360."
+                }
+                require(backup.optInt("schemaVersion") == 1) { "Versión de copia no compatible." }
+                val array = backup.optJSONArray("projects") ?: error("La copia no contiene proyectos.")
+                val imported = buildList {
+                    for (i in 0 until array.length()) {
+                        val item = array.optJSONObject(i) ?: continue
+                        val name = item.optString("name").trim()
+                        if (name.isNotBlank()) add(CreatorProject(
+                            name = name,
+                            prompt = item.optString("prompt"),
+                            style = item.optString("style", "Cine realista"),
+                            duration = item.optString("duration", "30 segundos"),
+                            voice = item.optBoolean("voice", true),
+                            script = item.optString("script")
+                        ))
+                    }
+                }
+                require(imported.isNotEmpty() || array.length() == 0) { "No se encontraron proyectos válidos." }
+                val merged = readProjects(context).toMutableList()
+                imported.forEach { project ->
+                    val index = merged.indexOfFirst { it.name.equals(project.name, ignoreCase = true) }
+                    if (index >= 0) merged[index] = project else merged.add(project)
+                }
+                writeProjects(context, merged)
+                backupStatus = "Restauración completada: ${imported.size} proyecto(s) importado(s). Los proyectos con el mismo nombre se actualizaron."
+                Toast.makeText(context, backupStatus, Toast.LENGTH_LONG).show()
+            }.onFailure {
+                backupStatus = "No se pudo restaurar la copia: ${it.message ?: "archivo no válido"}"
+                Toast.makeText(context, backupStatus, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     ModuleHeader("⚙️ Ajustes y mantenimiento", "Controla las preferencias locales y revisa el estado de los módulos.")
     Card(shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -801,10 +882,25 @@ private fun SettingsScreen(context: Context) {
         }
     }
     Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Respaldo y recuperación de proyectos", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Guarda tus proyectos en un archivo JSON que puedes conservar en Drive, una memoria USB u otra ubicación. También puedes restaurarlos desde ese archivo.", fontSize = 12.sp, color = Color.Gray)
+            Button(onClick = { exportProjectsLauncher.launch("Creador-IA-360-respaldo.json") }, modifier = Modifier.fillMaxWidth()) {
+                Text("Exportar copia de mis proyectos")
+            }
+            OutlinedButton(onClick = { importProjectsLauncher.launch(arrayOf("application/json", "text/json", "text/plain")) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Restaurar proyectos desde una copia")
+            }
+            Text(backupStatus, fontSize = 12.sp, color = Purple)
+            Text("La restauración combina los proyectos: si un nombre ya existe, se actualiza ese proyecto. No borra los demás.", fontSize = 11.sp, color = Color.Gray)
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Estado del proyecto", fontWeight = FontWeight.Bold)
             Text("✓ Proyectos y borradores locales", fontSize = 13.sp)
             Text("✓ Preferencias guardadas en el dispositivo", fontSize = 13.sp)
+            Text("✓ Exportación y restauración manual de proyectos", fontSize = 13.sp)
             Text("Pendiente: radar en vivo, API de IA, publicación oficial y diagnóstico avanzado", fontSize = 12.sp, color = Color(0xFF8A4B00))
             Text("La aplicación no puede actualizarse a sí misma silenciosamente. Las nuevas versiones se revisarán y se instalarán con tu autorización.", fontSize = 12.sp, color = Color.Gray)
         }
