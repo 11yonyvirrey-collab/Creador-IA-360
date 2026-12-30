@@ -3267,7 +3267,6 @@ private fun DiagnosticsCenterScreen(context: Context) {
     }
 }
 @OptIn(ExperimentalMaterial3Api::class)
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ScriptSceneCenterScreen(context: Context) {
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
