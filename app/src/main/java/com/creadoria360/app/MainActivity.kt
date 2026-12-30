@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Continuidad", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -381,6 +381,7 @@ fun VideoCreatorApp() {
                     when (selectedSection) {
                         "Cine IA" -> CineStudioScreen()
                         "Continuidad" -> ProductionContinuityCenterScreen(context)
+                    "Guiones" -> ScriptSceneCenterScreen(context)
                         "Radar" -> RadarScreen()
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
@@ -3249,7 +3250,140 @@ private fun DiagnosticsCenterScreen(context: Context) {
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ProductionContinuityCenterScreen(context: Context) {
+private @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ScriptSceneCenterScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val storageKey = "production_scripts_v1"
+    data class ScriptScene(val id: String, val project: String, val episode: String, val sceneNumber: String, val title: String, val location: String, val timeOfDay: String, val action: String, val dialogue: String, val characters: String, val version: String, val status: String, val updatedAt: Long)
+    fun readScenes(): List<ScriptScene> = runCatching {
+        val array = JSONArray(prefs.getString(storageKey, "[]") ?: "[]")
+        buildList { for (i in 0 until array.length()) {
+            val o = array.optJSONObject(i) ?: continue
+            add(ScriptScene(o.optString("id"), o.optString("project"), o.optString("episode"), o.optString("sceneNumber"), o.optString("title"), o.optString("location"), o.optString("timeOfDay"), o.optString("action"), o.optString("dialogue"), o.optString("characters"), o.optString("version", "1"), o.optString("status", "Borrador"), o.optLong("updatedAt")))
+        } }
+    }.getOrDefault(emptyList())
+    var scenes by remember { mutableStateOf(readScenes()) }
+    var filter by remember { mutableStateOf("Todas") }
+    var showEditor by remember { mutableStateOf(false) }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var project by remember { mutableStateOf(prefs.getString("cine_title", "") ?: "") }
+    var episode by remember { mutableStateOf("") }
+    var sceneNumber by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("") }
+    var location by remember { mutableStateOf("") }
+    var timeOfDay by remember { mutableStateOf("Día") }
+    var action by remember { mutableStateOf("") }
+    var dialogue by remember { mutableStateOf("") }
+    var characters by remember { mutableStateOf("") }
+    var version by remember { mutableStateOf("1") }
+    var status by remember { mutableStateOf("Borrador") }
+    var formError by remember { mutableStateOf("") }
+    val statuses = listOf("Borrador", "En revisión", "Aprobado")
+    fun persist(updated: List<ScriptScene>) {
+        val array = JSONArray()
+        updated.forEach { item -> array.put(JSONObject().apply {
+            put("id", item.id); put("project", item.project); put("episode", item.episode); put("sceneNumber", item.sceneNumber)
+            put("title", item.title); put("location", item.location); put("timeOfDay", item.timeOfDay); put("action", item.action)
+            put("dialogue", item.dialogue); put("characters", item.characters); put("version", item.version); put("status", item.status); put("updatedAt", item.updatedAt)
+        }) }
+        prefs.edit().putString(storageKey, array.toString()).apply()
+        scenes = updated
+    }
+    fun resetEditor() {
+        editingId = null; project = prefs.getString("cine_title", "") ?: ""; episode = ""; sceneNumber = ""; title = ""
+        location = ""; timeOfDay = "Día"; action = ""; dialogue = ""; characters = ""; version = "1"; status = "Borrador"
+        formError = ""; showEditor = true
+    }
+    fun editScene(item: ScriptScene) {
+        editingId = item.id; project = item.project; episode = item.episode; sceneNumber = item.sceneNumber; title = item.title
+        location = item.location; timeOfDay = item.timeOfDay; action = item.action; dialogue = item.dialogue; characters = item.characters
+        version = item.version; status = item.status; formError = ""; showEditor = true
+    }
+    val visible = scenes.filter { filter == "Todas" || it.status == filter }
+        .sortedWith(compareBy<ScriptScene> { it.project.lowercase(java.util.Locale.ROOT) }.thenBy { it.episode }.thenBy { it.sceneNumber })
+    val draftCount = scenes.count { it.status == "Borrador" }
+    val reviewCount = scenes.count { it.status == "En revisión" }
+    val approvedCount = scenes.count { it.status == "Aprobado" }
+    ModuleHeader("📝 Centro de guiones y escenas", "Organiza películas y miniseries por episodios, secuencias, diálogos y versiones del guion.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Control de guion", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Escenas: ${scenes.size}  ·  Borradores: $draftCount  ·  En revisión: $reviewCount  ·  Aprobadas: $approvedCount", fontSize = 12.sp)
+            Text("Proyecto de Cine IA: " + (prefs.getString("cine_title", "")?.ifBlank { "Sin título" } ?: "Sin título"), color = Color.Gray, fontSize = 12.sp)
+            Button(onClick = { resetEditor() }, modifier = Modifier.fillMaxWidth()) { Text("＋ Añadir escena") }
+        }
+    }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        (listOf("Todas") + statuses).forEach { item -> FilterChip(selected = filter == item, onClick = { filter = item }, label = { Text(item) }) }
+    }
+    if (visible.isEmpty()) {
+        Card(shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("Todavía no hay escenas", fontWeight = FontWeight.Bold)
+                Text("Crea la primera ficha para empezar a estructurar episodios y secuencias.", color = Color.Gray, fontSize = 13.sp)
+            }
+        }
+    }
+    visible.forEach { item ->
+        Card(shape = RoundedCornerShape(15.dp)) {
+            Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(item.title, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("${item.project.ifBlank { "Proyecto sin asignar" }} · Episodio ${item.episode.ifBlank { "—" }} · Escena ${item.sceneNumber.ifBlank { "—" }}", color = Purple, fontSize = 12.sp)
+                Text("${item.status} · Versión ${item.version}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                if (item.location.isNotBlank()) Text("Lugar: ${item.location} · ${item.timeOfDay}", fontSize = 12.sp)
+                if (item.characters.isNotBlank()) Text("Personajes: ${item.characters}", fontSize = 12.sp)
+                if (item.action.isNotBlank()) Text(item.action, fontSize = 13.sp)
+                if (item.dialogue.isNotBlank()) Text("Diálogo:\n${item.dialogue}", fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { editScene(item) }) { Text("Editar") }
+                    TextButton(onClick = { persist(scenes.filterNot { it.id == item.id }) }) { Text("Eliminar", color = Color(0xFFB3261E)) }
+                }
+            }
+        }
+    }
+    if (showEditor) AlertDialog(
+        onDismissRequest = { showEditor = false },
+        title = { Text(if (editingId == null) "Nueva escena" else "Editar escena") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(project, { project = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Película / miniserie") }, singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                OutlinedTextField(episode, { episode = it }, modifier = Modifier.weight(1f), label = { Text("Episodio") }, singleLine = true)
+                OutlinedTextField(sceneNumber, { sceneNumber = it }, modifier = Modifier.weight(1f), label = { Text("N.º de escena") }, singleLine = true)
+            }
+            OutlinedTextField(title, { title = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Título de escena *") }, singleLine = true)
+            OutlinedTextField(location, { location = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Lugar / localización") }, singleLine = true)
+            Text("Momento", fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                listOf("Día", "Noche", "Amanecer", "Atardecer", "Interior", "Exterior").forEach { option ->
+                    FilterChip(selected = timeOfDay == option, onClick = { timeOfDay = option }, label = { Text(option) })
+                }
+            }
+            OutlinedTextField(characters, { characters = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Personajes") }, minLines = 2)
+            OutlinedTextField(action, { action = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Acción y descripción") }, minLines = 3)
+            OutlinedTextField(dialogue, { dialogue = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Diálogos") }, minLines = 4)
+            OutlinedTextField(version, { version = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Versión del guion") }, singleLine = true)
+            Text("Estado", fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                statuses.forEach { option -> FilterChip(selected = status == option, onClick = { status = option }, label = { Text(option) }) }
+            }
+            if (formError.isNotBlank()) Text(formError, color = Color(0xFFB3261E), fontSize = 12.sp)
+        } },
+        confirmButton = { Button(onClick = {
+            val cleanTitle = title.trim()
+            if (cleanTitle.isBlank()) formError = "Escribe un título para la escena."
+            else {
+                val item = ScriptScene(editingId ?: java.util.UUID.randomUUID().toString(), project.trim(), episode.trim(), sceneNumber.trim(), cleanTitle, location.trim(), timeOfDay, action.trim(), dialogue.trim(), characters.trim(), version.trim().ifBlank { "1" }, status, System.currentTimeMillis())
+                persist(if (editingId == null) scenes + item else scenes.map { if (it.id == item.id) item else it })
+                showEditor = false
+            }
+        }) { Text("Guardar escena") } },
+        dismissButton = { TextButton(onClick = { showEditor = false }) { Text("Cancelar") } }
+    )
+    Text("Los guiones se guardan localmente en este dispositivo. El centro organiza fichas y versiones declaradas; no genera diálogos automáticamente ni sincroniza archivos externos.", color = Color.Gray, fontSize = 11.sp)
+}
+
+fun ProductionContinuityCenterScreen(context: Context) {
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     val storageKey = "production_continuity_records_v1"
     data class ContinuityRecord(val id: String, val project: String, val type: String, val name: String, val episodeScene: String, val appearance: String, val voice: String, val notes: String, val updatedAt: Long)
