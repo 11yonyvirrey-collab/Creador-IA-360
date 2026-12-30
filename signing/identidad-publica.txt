@@ -1,0 +1,11 @@
+Creador IA 360 — identidad pública de Android
+applicationId: com.creadoria360.app
+versionName de referencia: 1.7.0
+versionCode de referencia: 7
+SHA-256 del certificado de firma: PENDIENTE DE VERIFICAR CON EL APK ORIGINAL O KEYSTORE ORIGINAL
+
+IMPORTANTE:
+- No rellenar la huella con una clave nueva ni con la de otro proyecto.
+- Este archivo no contiene contraseñas ni clave privada.
+- La huella es pública; el keystore y sus credenciales son secretos.
+- Actualizar la huella únicamente después de verificar el certificado real.
