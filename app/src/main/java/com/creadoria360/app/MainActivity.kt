@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -388,6 +388,7 @@ fun VideoCreatorApp() {
                         "Negociación" -> BrandNegotiationAssistantScreen(context)
                         "Contratos" -> BrandAgreementsScreen(context)
                         "Cobros" -> BrandBillingScreen(context)
+                        "Finanzas" -> FinancialAnalysisScreen(context)
                         "Ajustes" -> SettingsScreen(context, savedProjects)
                     }
                 }
@@ -3152,6 +3153,96 @@ private fun BrandAgreementsScreen(context: Context) {
     Text("Este registro es una herramienta de organización, no un contrato legal ni firma electrónica. Adjunta o conserva el documento firmado original y valida las condiciones con asesoría profesional cuando corresponda. Los estados no verifican firmas ni pagos.", color = Color(0xFF8A4B00), fontSize = 12.sp)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FinancialAnalysisScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val incomes = remember {
+        runCatching {
+            val saved = JSONArray(prefs.getString("publishing_income_records_v1", "[]") ?: "[]")
+            buildList { for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) } }
+        }.getOrDefault(emptyList())
+    }
+    val expenses = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString("financial_expenses_v1", "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    fun persistExpenses() {
+        val saved = JSONArray(); expenses.forEach { saved.put(it) }
+        prefs.edit().putString("financial_expenses_v1", saved.toString()).apply()
+    }
+    val collected = incomes.filter { it.optString("status") == "Cobrado" }.sumOf { it.optDouble("amount", 0.0).coerceAtLeast(0.0) }
+    val pending = incomes.filter { it.optString("status") == "Pendiente" }.sumOf { it.optDouble("amount", 0.0).coerceAtLeast(0.0) }
+    val estimated = incomes.filter { it.optString("status") == "Estimado" }.sumOf { it.optDouble("amount", 0.0).coerceAtLeast(0.0) }
+    val expenseTotal = expenses.sumOf { it.optDouble("amount", 0.0).coerceAtLeast(0.0) }
+    val net = collected - expenseTotal
+    var project by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("Producción") }
+    var amount by remember { mutableStateOf("") }
+    var date by remember { mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())) }
+    var notes by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("Registra tus gastos para conocer la rentabilidad real de tus proyectos.") }
+    var categoryMenu by remember { mutableStateOf(false) }
+    val datePattern = Regex("\\d{4}-\\d{2}-\\d{2}")
+    fun money(value: Double) = String.format(java.util.Locale("es", "MX"), "$%,.2f MXN", value)
+    ModuleHeader("📊 Centro de análisis financiero", "Consulta ingresos cobrados, importes pendientes, gastos y resultado neto con los registros que capturas manualmente.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("Resumen financiero", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Ingresos cobrados"); Text(money(collected), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Ingresos pendientes"); Text(money(pending), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Ingresos estimados"); Text(money(estimated), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Gastos registrados"); Text(money(expenseTotal), fontWeight = FontWeight.Bold) }
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Resultado neto (cobrado − gastos)", fontWeight = FontWeight.Bold); Text(money(net), fontWeight = FontWeight.Bold, color = if (net >= 0.0) Color(0xFF237547) else Color(0xFFB3261E)) }
+            Text("Los importes pendientes y estimados se muestran por separado y no se suman al resultado neto.", fontSize = 11.sp, color = Color.Gray)
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("Registrar gasto", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            OutlinedTextField(project, { project = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Proyecto / concepto") }, singleLine = true)
+            Box {
+                OutlinedButton(onClick = { categoryMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Categoría: $category") }
+                DropdownMenu(expanded = categoryMenu, onDismissRequest = { categoryMenu = false }) {
+                    listOf("Producción", "Equipo", "Software", "Publicidad", "Transporte", "Personal", "Otros").forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { category = option; categoryMenu = false }) }
+                }
+            }
+            OutlinedTextField(amount, { amount = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Importe del gasto (MXN)") }, singleLine = true)
+            OutlinedTextField(date, { date = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fecha (AAAA-MM-DD)") }, singleLine = true)
+            OutlinedTextField(notes, { notes = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Notas (opcional)") }, minLines = 2)
+            Button(onClick = {
+                val value = amount.trim().replace(",", ".").toDoubleOrNull()
+                if (project.isBlank()) status = "Escribe el proyecto o concepto del gasto."
+                else if (value == null || !value.isFinite() || value <= 0.0) status = "El gasto debe ser un importe válido mayor que cero."
+                else if (!datePattern.matches(date)) status = "Usa el formato de fecha AAAA-MM-DD."
+                else {
+                    expenses.add(JSONObject().put("id", java.util.UUID.randomUUID().toString()).put("project", project.trim()).put("category", category).put("amount", value).put("date", date).put("notes", notes.trim()).put("createdAt", System.currentTimeMillis()))
+                    persistExpenses(); project = ""; amount = ""; notes = ""; status = "Gasto guardado en este dispositivo."
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("＋ Guardar gasto") }
+            Text(status, color = Purple, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+    Text("Historial de gastos", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+    if (expenses.isEmpty()) Text("Todavía no hay gastos registrados.", color = Color.Gray, fontSize = 13.sp)
+    expenses.toList().asReversed().forEach { item ->
+        Card(shape = RoundedCornerShape(14.dp)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(item.optString("project"), fontWeight = FontWeight.Bold)
+                Text(item.optString("category") + " · " + item.optString("date"), fontSize = 12.sp)
+                Text(money(item.optDouble("amount", 0.0)), fontWeight = FontWeight.SemiBold)
+                if (item.optString("notes").isNotBlank()) Text(item.optString("notes"), fontSize = 12.sp)
+                TextButton(onClick = { expenses.removeAll { it.optString("id") == item.optString("id") }; persistExpenses(); status = "Gasto eliminado." }) { Text("Eliminar gasto") }
+            }
+        }
+    }
+    Text("Los ingresos se leen del registro existente y no se duplican. Los pagos capturados en Cobros no se suman automáticamente aquí; registra o concilia cada ingreso cobrado una sola vez en el libro de ingresos. Este análisis es orientativo y no sustituye la contabilidad ni las obligaciones fiscales.", color = Color(0xFF8A4B00), fontSize = 12.sp)
+}
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BrandBillingScreen(context: Context) {
