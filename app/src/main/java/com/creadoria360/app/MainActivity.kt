@@ -1688,6 +1688,14 @@ private fun PublishScreen(context: Context) {
     val monthTitle = java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale("es", "MX")).format(monthCalendar.time)
         .replaceFirstChar { if (it.isLowerCase()) it.titlecase(java.util.Locale("es", "MX")) else it.toString() }
     val eventsForSelectedDate = calendarEvents.filter { it.optString("date") == selectedCalendarDate }
+    val alertHorizonDate = (runCatching { calendarParser.parse(todayForTasks) }.getOrNull()?.let { parsed ->
+        java.util.Calendar.getInstance().apply { time = parsed; add(java.util.Calendar.DAY_OF_MONTH, 7) }.time
+    } ?: java.util.Date()).let { calendarDateString(it) }
+    val overdueAlertEvents = calendarEvents.filter { it.optString("date") < todayForTasks }
+    val todayAlertEvents = calendarEvents.filter { it.optString("date") == todayForTasks }
+    val upcomingAlertEvents = calendarEvents.filter { it.optString("date") > todayForTasks && it.optString("date") <= alertHorizonDate }
+        .sortedBy { it.optString("date") }
+    val alertPreviewEvents = (overdueAlertEvents.sortedBy { it.optString("date") } + todayAlertEvents + upcomingAlertEvents).take(5)
     Card(shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("📅 Agenda general de producción", fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -1695,6 +1703,23 @@ private fun PublishScreen(context: Context) {
             val overdueEvents = calendarEvents.count { it.optString("date") < todayForTasks }
             val todayEvents = calendarEvents.count { it.optString("date") == todayForTasks }
             Text("${calendarEvents.size} evento(s) pendiente(s) · $todayEvents para hoy · $overdueEvents vencido(s)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Card(colors = CardDefaults.cardColors(containerColor = SurfaceBg), shape = RoundedCornerShape(12.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("🔔 Alertas inteligentes", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Vencidas: ${overdueAlertEvents.size} · Hoy: ${todayAlertEvents.size} · Próximos 7 días: ${upcomingAlertEvents.size}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    if (alertPreviewEvents.isEmpty()) {
+                        Text("No hay entregas atrasadas ni fechas próximas en este momento.", fontSize = 11.sp, color = Color.Gray)
+                    } else {
+                        alertPreviewEvents.forEach { alert ->
+                            val date = alert.optString("date")
+                            val alertLabel = when { date < todayForTasks -> "ATRASADO"; date == todayForTasks -> "HOY"; else -> "PRÓXIMO" }
+                            val alertColor = when (alertLabel) { "ATRASADO" -> Color(0xFFB3261E); "HOY" -> Color(0xFF9A6700); else -> Color(0xFF246B45) }
+                            Text("$alertLabel · $date · ${alert.optString("title").ifBlank { "Evento sin título" }}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = alertColor)
+                            Text("${alert.optString("kind")} · ${alert.optString("project")}", fontSize = 10.sp, color = Color.Gray)
+                        }
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 listOf("Mes", "Semana").forEach { mode ->
                     if (calendarViewMode == mode) {
@@ -1765,7 +1790,10 @@ private fun PublishScreen(context: Context) {
             } else {
                 eventsForSelectedDate.forEach { event ->
                     Column(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(event.optString("title").ifBlank { "Evento sin título" }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        val eventDate = event.optString("date")
+                        val eventStatus = when { eventDate < todayForTasks -> "ATRASADO"; eventDate == todayForTasks -> "VENCE HOY"; eventDate <= alertHorizonDate -> "PRÓXIMO"; else -> "PROGRAMADO" }
+                        val eventStatusColor = when (eventStatus) { "ATRASADO" -> Color(0xFFB3261E); "VENCE HOY" -> Color(0xFF9A6700); "PRÓXIMO" -> Color(0xFF246B45); else -> Color.Gray }
+                        Text("${event.optString("title").ifBlank { "Evento sin título" }} · $eventStatus", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = eventStatusColor)
                         Text("${event.optString("kind")} · ${event.optString("project")}", fontSize = 11.sp, color = Color.Gray)
                         if (event.optString("detail").isNotBlank()) Text(event.optString("detail"), fontSize = 11.sp, color = Color.Gray)
                     }
