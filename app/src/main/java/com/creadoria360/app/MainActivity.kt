@@ -1104,6 +1104,26 @@ private fun PublishScreen(context: Context) {
     var interactions by remember { mutableStateOf("") }
     val targets = remember { mutableStateMapOf<String, Boolean>().apply { networks.forEach { put(it, false) } } }
     var status by remember { mutableStateOf("La cola se guarda localmente. La fecha y hora son una agenda editorial; no activan publicaciones automáticas.") }
+    var metricCampaignId by remember { mutableStateOf("") }
+    var metricPlatform by remember { mutableStateOf("YouTube") }
+    var metricDate by remember { mutableStateOf("") }
+    var metricViews by remember { mutableStateOf("") }
+    var metricInteractions by remember { mutableStateOf("") }
+    var metricClicks by remember { mutableStateOf("") }
+    var metricNotes by remember { mutableStateOf("") }
+    val campaignMetrics = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString("publishing_campaign_metrics_v1", "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    fun persistCampaignMetrics() {
+        val saved = JSONArray()
+        campaignMetrics.forEach { saved.put(it) }
+        prefs.edit().putString("publishing_campaign_metrics_v1", saved.toString()).apply()
+    }
     var campaignName by remember { mutableStateOf("") }
     var campaignProject by remember { mutableStateOf("") }
     var campaignGoal by remember { mutableStateOf("") }
@@ -1329,6 +1349,70 @@ private fun PublishScreen(context: Context) {
                     }
                 }
             }
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("📊 Panel de análisis de rendimiento", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Registra cifras reales de cada publicación. Los indicadores se calculan solo con los datos que ingreses.")
+            if (campaigns.isNotEmpty()) {
+                var campaignMenu by remember { mutableStateOf(false) }
+                val selectedCampaign = campaigns.firstOrNull { it.optString("id") == metricCampaignId } ?: campaigns.first()
+                ExposedDropdownMenuBox(expanded = campaignMenu, onExpandedChange = { campaignMenu = !campaignMenu }) {
+                    OutlinedTextField(selectedCampaign.optString("name"), {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(), label = { Text("Campaña") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = campaignMenu) })
+                    ExposedDropdownMenu(expanded = campaignMenu, onDismissRequest = { campaignMenu = false }) {
+                        campaigns.forEach { c -> DropdownMenuItem(text = { Text(c.optString("name")) }, onClick = { metricCampaignId = c.optString("id"); campaignMenu = false }) }
+                    }
+                }
+            } else { Text("Crea una campaña para asociar registros de rendimiento.", color = Color.Gray) }
+            var platformMenu by remember { mutableStateOf(false) }
+            ExposedDropdownMenuBox(expanded = platformMenu, onExpandedChange = { platformMenu = !platformMenu }) {
+                OutlinedTextField(metricPlatform, {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(), label = { Text("Plataforma") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = platformMenu) })
+                ExposedDropdownMenu(expanded = platformMenu, onDismissRequest = { platformMenu = false }) {
+                    networks.forEach { name -> DropdownMenuItem(text = { Text(name) }, onClick = { metricPlatform = name; platformMenu = false }) }
+                }
+            }
+            OutlinedTextField(metricDate, { metricDate = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fecha de medición") }, placeholder = { Text("AAAA-MM-DD") }, singleLine = true)
+            OutlinedTextField(metricViews, { metricViews = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Reproducciones / vistas (número)") }, singleLine = true)
+            OutlinedTextField(metricInteractions, { metricInteractions = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Interacciones (número)") }, singleLine = true)
+            OutlinedTextField(metricClicks, { metricClicks = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Clics (número)") }, singleLine = true)
+            OutlinedTextField(metricNotes, { metricNotes = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Notas / origen de los datos") }, minLines = 2)
+            Button(onClick = {
+                val views = metricViews.toLongOrNull()
+                val interactions = metricInteractions.toLongOrNull()
+                val clicks = metricClicks.toLongOrNull()
+                if (campaigns.isEmpty()) status = "Primero crea una campaña."
+                else if (metricDate.isBlank() || views == null || interactions == null || clicks == null || views < 0 || interactions < 0 || clicks < 0) status = "Completa la fecha y usa números enteros iguales o mayores que cero."
+                else {
+                    val campaign = campaigns.firstOrNull { it.optString("id") == metricCampaignId } ?: campaigns.first()
+                    campaignMetrics.add(JSONObject().put("id", System.currentTimeMillis().toString()).put("campaignId", campaign.optString("id")).put("campaignName", campaign.optString("name")).put("platform", metricPlatform).put("date", metricDate.trim()).put("views", views).put("interactions", interactions).put("clicks", clicks).put("notes", metricNotes.trim()))
+                    persistCampaignMetrics()
+                    metricDate = ""; metricViews = ""; metricInteractions = ""; metricClicks = ""; metricNotes = ""
+                    status = "Medición guardada. Los totales se actualizaron."
+                }
+            }, modifier = Modifier.fillMaxWidth(), enabled = campaigns.isNotEmpty()) { Text("Guardar medición") }
+            val totalViews = campaignMetrics.sumOf { it.optLong("views", 0L) }
+            val totalInteractions = campaignMetrics.sumOf { it.optLong("interactions", 0L) }
+            val totalClicks = campaignMetrics.sumOf { it.optLong("clicks", 0L) }
+            Text("Resumen de registros guardados", fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Vistas"); Text(totalViews.toString(), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Interacciones"); Text(totalInteractions.toString(), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Clics"); Text(totalClicks.toString(), fontWeight = FontWeight.Bold) }
+            if (totalViews > 0L) Text("Tasa de interacción global: " + String.format(java.util.Locale.US, "%.2f%%", totalInteractions.toDouble() * 100.0 / totalViews.toDouble()), fontWeight = FontWeight.SemiBold)
+            else Text("La tasa de interacción aparecerá cuando existan vistas registradas.", color = Color.Gray, fontSize = 12.sp)
+            Text("Registros (" + campaignMetrics.size + ")", fontWeight = FontWeight.SemiBold)
+            if (campaignMetrics.isEmpty()) Text("Aún no hay mediciones guardadas.", color = Color.Gray)
+            campaignMetrics.toList().asReversed().forEach { metric ->
+                Card(colors = CardDefaults.cardColors(containerColor = SurfaceBg), shape = RoundedCornerShape(10.dp)) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(metric.optString("campaignName") + " · " + metric.optString("platform"), fontWeight = FontWeight.Bold)
+                        Text("Fecha: " + metric.optString("date") + " · Vistas: " + metric.optLong("views") + " · Interacciones: " + metric.optLong("interactions") + " · Clics: " + metric.optLong("clicks"), fontSize = 12.sp)
+                        if (metric.optString("notes").isNotBlank()) Text(metric.optString("notes"), fontSize = 12.sp)
+                        TextButton(onClick = { campaignMetrics.removeAll { it.optString("id") == metric.optString("id") }; persistCampaignMetrics() }) { Text("Eliminar medición") }
+                    }
+                }
+            }
+            Text("Las cifras son registros manuales; no se consultan estadísticas externas ni se atribuyen resultados automáticamente.", fontSize = 12.sp, color = Color.Gray)
         }
     }
     Card(shape = RoundedCornerShape(16.dp)) {
