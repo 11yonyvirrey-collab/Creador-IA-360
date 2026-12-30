@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -387,6 +387,7 @@ fun VideoCreatorApp() {
                         "Patrocinios" -> SponsorshipCampaignsScreen(context)
                         "Negociación" -> BrandNegotiationAssistantScreen(context)
                         "Contratos" -> BrandAgreementsScreen(context)
+                        "Cobros" -> BrandBillingScreen(context)
                         "Ajustes" -> SettingsScreen(context, savedProjects)
                     }
                 }
@@ -3149,6 +3150,187 @@ private fun BrandAgreementsScreen(context: Context) {
         }
     }
     Text("Este registro es una herramienta de organización, no un contrato legal ni firma electrónica. Adjunta o conserva el documento firmado original y valida las condiciones con asesoría profesional cuando corresponda. Los estados no verifican firmas ni pagos.", color = Color(0xFF8A4B00), fontSize = 12.sp)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BrandBillingScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val records = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString("billing_receivables_v1", "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    val agreements = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString("brand_agreements_v1", "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    fun persist() {
+        val array = JSONArray()
+        records.forEach { array.put(it) }
+        prefs.edit().putString("billing_receivables_v1", array.toString()).apply()
+    }
+    fun paidTotal(item: JSONObject): Double {
+        val payments = item.optJSONArray("payments") ?: JSONArray()
+        var total = 0.0
+        for (i in 0 until payments.length()) total += payments.optJSONObject(i)?.optDouble("amount", 0.0)?.coerceAtLeast(0.0) ?: 0.0
+        return total
+    }
+    var selectedAgreement by remember { mutableStateOf("") }
+    var agreementMenu by remember { mutableStateOf(false) }
+    var brand by remember { mutableStateOf("") }
+    var project by remember { mutableStateOf("") }
+    var reference by remember { mutableStateOf("") }
+    var issueDate by remember { mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())) }
+    var dueDate by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("") }
+    var initialPayment by remember { mutableStateOf("") }
+    var initialPaymentDate by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("Registra una cuenta por cobrar y controla anticipos o pagos parciales.") }
+    val billed = records.sumOf { it.optDouble("amount", 0.0).coerceAtLeast(0.0) }
+    val collected = records.sumOf { paidTotal(it) }
+    val outstanding = records.sumOf { (it.optDouble("amount", 0.0) - paidTotal(it)).coerceAtLeast(0.0) }
+    val datePattern = Regex("\\d{4}-\\d{2}-\\d{2}")
+
+    ModuleHeader("🧾 Centro de facturación y cobros", "Control interno de importes acordados, anticipos, pagos parciales, vencimientos y saldos pendientes.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text("Resumen de cobros", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Importe registrado"); Text(String.format(java.util.Locale("es", "MX"), "$%,.2f MXN", billed), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Cobrado (registrado aquí)"); Text(String.format(java.util.Locale("es", "MX"), "$%,.2f MXN", collected), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Saldo pendiente"); Text(String.format(java.util.Locale("es", "MX"), "$%,.2f MXN", outstanding), fontWeight = FontWeight.Bold) }
+            Text("Los importes se calculan solo con este registro de cobros.", color = Color.Gray, fontSize = 11.sp)
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("Nueva cuenta por cobrar", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            if (agreements.isNotEmpty()) {
+                ExposedDropdownMenuBox(expanded = agreementMenu, onExpandedChange = { agreementMenu = !agreementMenu }) {
+                    OutlinedTextField(
+                        if (selectedAgreement.isBlank()) "Sin vincular a un acuerdo" else agreements.firstOrNull { it.optString("id") == selectedAgreement }?.let { it.optString("brand") + " · " + it.optString("project") } ?: "Acuerdo no disponible",
+                        onValueChange = {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        label = { Text("Cargar datos de un acuerdo (opcional)") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(agreementMenu) }
+                    )
+                    ExposedDropdownMenu(expanded = agreementMenu, onDismissRequest = { agreementMenu = false }) {
+                        DropdownMenuItem(text = { Text("Sin vincular") }, onClick = { selectedAgreement = ""; agreementMenu = false })
+                        agreements.forEach { agreement ->
+                            DropdownMenuItem(text = { Text(agreement.optString("brand") + " · " + agreement.optString("project")) }, onClick = {
+                                selectedAgreement = agreement.optString("id")
+                                brand = agreement.optString("brand")
+                                project = agreement.optString("project")
+                                amount = agreement.optDouble("amount", 0.0).toString()
+                                dueDate = agreement.optString("paymentDate")
+                                agreementMenu = false
+                            })
+                        }
+                    }
+                }
+            }
+            OutlinedTextField(brand, { brand = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Marca / cliente") }, singleLine = true)
+            OutlinedTextField(project, { project = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Proyecto / concepto") }, singleLine = true)
+            OutlinedTextField(reference, { reference = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Folio o referencia interna (opcional)") }, singleLine = true)
+            OutlinedTextField(amount, { amount = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Importe total acordado (MXN)") }, singleLine = true)
+            OutlinedTextField(issueDate, { issueDate = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fecha de registro (AAAA-MM-DD)") }, singleLine = true)
+            OutlinedTextField(dueDate, { dueDate = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fecha límite de pago (AAAA-MM-DD)") }, singleLine = true)
+            OutlinedTextField(initialPayment, { initialPayment = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Anticipo recibido (opcional, MXN)") }, singleLine = true)
+            OutlinedTextField(initialPaymentDate, { initialPaymentDate = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fecha del anticipo (AAAA-MM-DD)") }, singleLine = true)
+            OutlinedTextField(notes, { notes = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Notas y condiciones de pago") }, minLines = 2)
+            Button(onClick = {
+                val total = amount.trim().replace(",", ".").toDoubleOrNull()
+                val deposit = if (initialPayment.isBlank()) 0.0 else initialPayment.trim().replace(",", ".").toDoubleOrNull()
+                val validDates = datePattern.matches(issueDate) && (dueDate.isBlank() || datePattern.matches(dueDate)) && (initialPaymentDate.isBlank() || datePattern.matches(initialPaymentDate))
+                if (brand.isBlank() || project.isBlank()) status = "Indica la marca y el proyecto o concepto."
+                else if (total == null || !total.isFinite() || total <= 0.0) status = "El importe total debe ser un número mayor que cero."
+                else if (deposit == null || !deposit.isFinite() || deposit < 0.0 || deposit > total) status = "El anticipo debe ser válido y no superar el importe total."
+                else if (!validDates) status = "Revisa las fechas: usa el formato AAAA-MM-DD."
+                else {
+                    val payments = JSONArray()
+                    if (deposit > 0.0) payments.put(JSONObject().put("id", java.util.UUID.randomUUID().toString()).put("amount", deposit).put("date", if (initialPaymentDate.isBlank()) issueDate else initialPaymentDate).put("method", "Anticipo").put("notes", ""))
+                    records.add(JSONObject().put("id", java.util.UUID.randomUUID().toString()).put("agreementId", selectedAgreement).put("brand", brand.trim()).put("project", project.trim()).put("reference", reference.trim()).put("issueDate", issueDate).put("dueDate", dueDate.trim()).put("amount", total).put("payments", payments).put("notes", notes.trim()).put("createdAt", System.currentTimeMillis()))
+                    persist()
+                    brand = ""; project = ""; reference = ""; amount = ""; initialPayment = ""; initialPaymentDate = ""; dueDate = ""; notes = ""; selectedAgreement = ""
+                    status = "Cuenta por cobrar guardada en este dispositivo."
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("＋ Guardar cuenta por cobrar") }
+            Text(status, color = Purple, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+        }
+    }
+    Text("Seguimiento de cuentas y pagos", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+    if (records.isEmpty()) Text("Todavía no hay cuentas por cobrar registradas.", color = Color.Gray, fontSize = 13.sp)
+    records.toList().asReversed().forEach { item ->
+        var paymentAmount by remember(item.optString("id")) { mutableStateOf("") }
+        var paymentDate by remember(item.optString("id")) { mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())) }
+        var paymentMethod by remember(item.optString("id")) { mutableStateOf("Transferencia") }
+        var paymentMethodMenu by remember(item.optString("id")) { mutableStateOf(false) }
+        val paid = paidTotal(item)
+        val total = item.optDouble("amount", 0.0).coerceAtLeast(0.0)
+        val balance = (total - paid).coerceAtLeast(0.0)
+        val state = if (balance <= 0.005) "Pagado" else if (paid > 0.0) "Pago parcial" else "Pendiente"
+        Card(shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text(item.optString("brand") + " · " + item.optString("project"), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                if (item.optString("reference").isNotBlank()) Text("Referencia: " + item.optString("reference"), fontSize = 12.sp)
+                Text("Estado: " + state, color = Purple, fontWeight = FontWeight.SemiBold)
+                Text("Total: " + String.format(java.util.Locale("es", "MX"), "$%,.2f MXN", total) + " · Cobrado: " + String.format(java.util.Locale("es", "MX"), "$%,.2f", paid))
+                Text("Saldo pendiente: " + String.format(java.util.Locale("es", "MX"), "$%,.2f MXN", balance), fontWeight = FontWeight.Bold)
+                Text("Registro: " + item.optString("issueDate") + " · Vencimiento: " + item.optString("dueDate", "Sin fecha"), fontSize = 12.sp)
+                if (item.optString("notes").isNotBlank()) Text("Notas: " + item.optString("notes"), fontSize = 12.sp)
+                val payments = item.optJSONArray("payments") ?: JSONArray()
+                if (payments.length() > 0) {
+                    Text("Pagos recibidos", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    for (i in 0 until payments.length()) {
+                        val payment = payments.optJSONObject(i) ?: continue
+                        Text("• " + String.format(java.util.Locale("es", "MX"), "$%,.2f MXN", payment.optDouble("amount", 0.0)) + " · " + payment.optString("date") + " · " + payment.optString("method"), fontSize = 12.sp)
+                    }
+                }
+                if (balance > 0.005) {
+                    Text("Registrar pago parcial o liquidación", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    OutlinedTextField(paymentAmount, { paymentAmount = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Importe recibido (MXN)") }, singleLine = true)
+                    OutlinedTextField(paymentDate, { paymentDate = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fecha de recepción (AAAA-MM-DD)") }, singleLine = true)
+                    ExposedDropdownMenuBox(expanded = paymentMethodMenu, onExpandedChange = { paymentMethodMenu = !paymentMethodMenu }) {
+                        OutlinedTextField(paymentMethod, onValueChange = {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(), label = { Text("Método") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(paymentMethodMenu) })
+                        ExposedDropdownMenu(expanded = paymentMethodMenu, onDismissRequest = { paymentMethodMenu = false }) {
+                            listOf("Transferencia", "Efectivo", "Depósito", "Tarjeta", "Otro").forEach { method ->
+                                DropdownMenuItem(text = { Text(method) }, onClick = { paymentMethod = method; paymentMethodMenu = false })
+                            }
+                        }
+                    }
+                    Button(onClick = {
+                        val value = paymentAmount.trim().replace(",", ".").toDoubleOrNull()
+                        if (value == null || !value.isFinite() || value <= 0.0) status = "El pago debe ser un número mayor que cero."
+                        else if (!datePattern.matches(paymentDate)) status = "La fecha del pago debe usar AAAA-MM-DD."
+                        else if (value > balance + 0.005) status = "El pago supera el saldo pendiente."
+                        else {
+                            val updatedPayments = JSONArray(payments.toString())
+                            updatedPayments.put(JSONObject().put("id", java.util.UUID.randomUUID().toString()).put("amount", value).put("date", paymentDate).put("method", paymentMethod).put("notes", ""))
+                            item.put("payments", updatedPayments)
+                            val index = records.indexOfFirst { it.optString("id") == item.optString("id") }
+                            if (index >= 0) records[index] = JSONObject(item.toString())
+                            persist()
+                            paymentAmount = ""
+                            status = "Pago registrado. Saldo actualizado."
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("＋ Registrar pago") }
+                }
+                TextButton(onClick = {
+                    records.removeAll { it.optString("id") == item.optString("id") }
+                    persist()
+                    status = "Cuenta por cobrar eliminada."
+                }) { Text("Eliminar registro") }
+            }
+        }
+    }
+    Text("Este módulo es un control interno de cuentas por cobrar; no emite CFDI ni facturas fiscales, no verifica depósitos y no envía solicitudes de pago. Los cobros registrados aquí no se copian automáticamente al libro de ingresos para evitar duplicarlos; concilia ambos registros manualmente si también llevas el ingreso en ese módulo.", color = Color(0xFF8A4B00), fontSize = 12.sp)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
