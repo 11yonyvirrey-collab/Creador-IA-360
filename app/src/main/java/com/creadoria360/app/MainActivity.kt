@@ -96,6 +96,26 @@ private fun readProjectSnapshotCount(context: Context): Int {
     return runCatching { JSONArray(raw).length() }.getOrDefault(0)
 }
 
+private fun readLatestProjectSnapshot(context: Context): List<CreatorProject>? {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    return runCatching {
+        val history = JSONArray(prefs.getString(PROJECT_SNAPSHOTS_KEY, "[]") ?: "[]")
+        if (history.length() == 0) return null
+        val raw = history.getJSONObject(history.length() - 1).optString("projects", "[]")
+        val array = JSONArray(raw)
+        buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val name = item.optString("name").trim()
+                if (name.isNotBlank()) add(CreatorProject(
+                    name, item.optString("prompt"), item.optString("style", "Cine realista"),
+                    item.optString("duration", "30 segundos"), item.optBoolean("voice", true),
+                    item.optString("script")
+                ))
+            }
+        }
+    }.getOrNull()
+}
 private fun writeProjects(context: Context, projects: List<CreatorProject>) {
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     val previous = prefs.getString(PROJECTS_KEY, "[]") ?: "[]"
@@ -817,6 +837,7 @@ private fun SettingsScreen(context: Context, savedProjects: MutableList<CreatorP
     var diagnostics by remember { mutableStateOf(prefs.getBoolean("diagnostics", true)) }
     var backupStatus by remember { mutableStateOf("Exporta una copia de tus proyectos para conservarla fuera del teléfono.") }
     var localSnapshotCount by remember { mutableIntStateOf(readProjectSnapshotCount(context)) }
+    var showSnapshotRestoreDialog by remember { mutableStateOf(false) }
 
     val exportProjectsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -920,6 +941,9 @@ private fun SettingsScreen(context: Context, savedProjects: MutableList<CreatorP
             }
             Text(backupStatus, fontSize = 12.sp, color = Purple)
             Text("Historial automático: $localSnapshotCount de $PROJECT_SNAPSHOT_LIMIT copias locales guardadas. Se crea una copia de los proyectos anteriores cada vez que se guardan cambios; las más antiguas se rotan automáticamente.", fontSize = 11.sp, color = Color.Gray)
+            OutlinedButton(onClick = { showSnapshotRestoreDialog = true }, enabled = localSnapshotCount > 0, modifier = Modifier.fillMaxWidth()) {
+                Text("Recuperar la copia automática más reciente")
+            }
             Text("La restauración combina los proyectos: si un nombre ya existe, se actualiza ese proyecto. No borra los demás.", fontSize = 11.sp, color = Color.Gray)
         }
     }
@@ -932,6 +956,34 @@ private fun SettingsScreen(context: Context, savedProjects: MutableList<CreatorP
             Text("Pendiente: radar en vivo, API de IA, publicación oficial y diagnóstico avanzado", fontSize = 12.sp, color = Color(0xFF8A4B00))
             Text("La aplicación no puede actualizarse a sí misma silenciosamente. Las nuevas versiones se revisarán y se instalarán con tu autorización.", fontSize = 12.sp, color = Color.Gray)
         }
+    }
+    if (showSnapshotRestoreDialog) {
+        AlertDialog(
+            onDismissRequest = { showSnapshotRestoreDialog = false },
+            title = { Text("Recuperar copia automática") },
+            text = { Text("Se combinará la copia anterior más reciente con tus proyectos actuales. Los proyectos con el mismo nombre se actualizarán. Antes de recuperar, se guardará una copia del estado actual.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val snapshot = readLatestProjectSnapshot(context)
+                    if (snapshot != null) {
+                        val merged = savedProjects.toMutableList()
+                        snapshot.forEach { project ->
+                            val index = merged.indexOfFirst { it.name.equals(project.name, ignoreCase = true) }
+                            if (index >= 0) merged[index] = project else merged.add(project)
+                        }
+                        writeProjects(context, merged)
+                        savedProjects.clear()
+                        savedProjects.addAll(merged)
+                        localSnapshotCount = readProjectSnapshotCount(context)
+                        backupStatus = "Copia automática recuperada: ${snapshot.size} proyecto(s)."
+                    } else {
+                        backupStatus = "No se encontró una copia automática válida."
+                    }
+                    showSnapshotRestoreDialog = false
+                }) { Text("Recuperar") }
+            },
+            dismissButton = { TextButton(onClick = { showSnapshotRestoreDialog = false }) { Text("Cancelar") } }
+        )
     }
     SigningIdentityCard(context)
 }
