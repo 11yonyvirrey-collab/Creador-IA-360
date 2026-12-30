@@ -1116,6 +1116,7 @@ private fun PublishScreen(context: Context) {
     var interactions by remember { mutableStateOf("") }
     val targets = remember { mutableStateMapOf<String, Boolean>().apply { networks.forEach { put(it, false) } } }
     var status by remember { mutableStateOf("La cola se guarda localmente. La fecha y hora son una agenda editorial; no activan publicaciones automáticas.") }
+    var queueFilter by remember { mutableStateOf("Todas") }
     var metricCampaignId by remember { mutableStateOf("") }
     var metricPlatform by remember { mutableStateOf("YouTube") }
     var metricFormat by remember { mutableStateOf("") }
@@ -1288,8 +1289,15 @@ private fun PublishScreen(context: Context) {
             }
             Button(onClick = {
                 val selected = networks.filter { targets[it] == true }
+                val cleanSchedule = scheduledAt.trim()
+                val validSchedule = cleanSchedule.isBlank() || runCatching {
+                    val formatter = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.ROOT).apply { isLenient = false }
+                    formatter.parse(cleanSchedule) != null && formatter.format(formatter.parse(cleanSchedule)!!) == cleanSchedule
+                }.getOrDefault(false)
                 if (postTitle.isBlank() || selected.isEmpty()) {
                     status = "Escribe un título y selecciona al menos una plataforma."
+                } else if (!validSchedule) {
+                    status = "La fecha debe usar AAAA-MM-DD HH:MM y ser válida."
                 } else {
                     queue.add(JSONObject().apply {
                         put("id", System.currentTimeMillis().toString())
@@ -1318,10 +1326,26 @@ private fun PublishScreen(context: Context) {
     Card(shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Calendario y cola editorial (" + queue.size + ")", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            val preparedCount = queue.count { it.optString("status", "En preparación") != "Publicada (registrada manualmente)" }
+            val publishedCount = queue.size - preparedCount
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Por publicar: $preparedCount", fontSize = 12.sp, color = Purple, fontWeight = FontWeight.SemiBold)
+                Text("Registradas: $publishedCount", fontSize = 12.sp, color = Color(0xFF237547), fontWeight = FontWeight.SemiBold)
+            }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                listOf("Todas", "Por publicar", "Publicadas").forEach { item ->
+                    FilterChip(selected = queueFilter == item, onClick = { queueFilter = item }, label = { Text(item) })
+                }
+            }
+            val visibleQueue = queue.toList()
+                .filter { queueFilter == "Todas" || (queueFilter == "Publicadas") == (it.optString("status") == "Publicada (registrada manualmente)") }
+                .sortedWith(compareBy<JSONObject> { it.optString("scheduledAt").ifBlank { "9999-99-99 99:99" } }.thenBy { it.optString("title") })
             if (queue.isEmpty()) {
                 Text("Todavía no hay piezas programadas. Prepara una publicación para comenzar.", color = Color.Gray, fontSize = 13.sp)
+            } else if (visibleQueue.isEmpty()) {
+                Text("No hay piezas en este filtro.", color = Color.Gray, fontSize = 13.sp)
             } else {
-                queue.toList().forEach { post ->
+                visibleQueue.forEach { post ->
                     Card(colors = CardDefaults.cardColors(containerColor = SurfaceBg), shape = RoundedCornerShape(12.dp)) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(post.optString("title", "Publicación"), fontWeight = FontWeight.Bold)
