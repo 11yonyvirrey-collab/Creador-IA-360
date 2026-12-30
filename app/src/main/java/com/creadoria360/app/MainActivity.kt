@@ -424,7 +424,7 @@ private fun CineStudioScreen() {
                 OutlinedTextField(aiTask.title, {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(),
                     label = { Text("Qué quieres desarrollar") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(aiTaskMenu) })
                 ExposedDropdownMenu(expanded = aiTaskMenu, onDismissRequest = { aiTaskMenu = false }) {
-                    listOf(AiTask.SERIES, AiTask.PROJECT_BIBLE, AiTask.CHARACTERS, AiTask.STORYBOARD, AiTask.IMAGE_PROMPTS, AiTask.VIDEO_PROMPTS, AiTask.PRODUCTION_PLAN).forEach { option ->
+                    listOf(AiTask.SERIES, AiTask.PROJECT_BIBLE, AiTask.CHARACTERS, AiTask.STORYBOARD, AiTask.IMAGE_PROMPTS, AiTask.VIDEO_PROMPTS, AiTask.PRODUCTION_PLAN, AiTask.DIRECTOR_REVIEW).forEach { option ->
                         DropdownMenuItem(text = { Text(option.title) }, onClick = { aiTask = option; aiTaskMenu = false })
                     }
                 }
@@ -434,6 +434,12 @@ private fun CineStudioScreen() {
                 aiStatus = "Preparando solicitud para el motor seleccionado…"
                 aiScope.launch {
                     try {
+                        val materialContext = if (aiTask == AiTask.DIRECTOR_REVIEW) {
+                            artifacts.entries.joinToString("\n\n") { (key, value) ->
+                                "MATERIAL $key:\n" + value.take(5_000)
+                            }.take(18_000).ifBlank { "Todavía no hay materiales guardados en la biblioteca." }
+                        } else ""
+                        val directorContext = if (aiTask == AiTask.DIRECTOR_REVIEW) "MATERIALES EXISTENTES PARA AUDITAR:\n$materialContext" else ""
                         val requestText = """
                             PRODUCCIÓN: $title
                             FORMATO: $format
@@ -441,7 +447,8 @@ private fun CineStudioScreen() {
                             EXTENSIÓN: $episodes
                             SINOPSIS / IDEA: $premise
                             PERSONAJES Y CONTINUIDAD: $characters
-                            Desarrolla esta solicitud como parte de una producción audiovisual coherente.
+                            $directorContext
+                            Desarrolla esta solicitud como parte de una producción audiovisual coherente. No sobrescribas ni contradigas decisiones previas sin señalarlo.
                         """.trimIndent()
                         val output = AiOrchestrator.execute(aiEngine, aiBackendUrl, aiTask, requestText, accessToken = aiBackendToken)
                         result = output.result.text
