@@ -1653,6 +1653,7 @@ private fun PublishScreen(context: Context) {
     var calendarViewMode by remember { mutableStateOf("Mes") }
     var calendarAnchorDate by remember { mutableStateOf(todayForTasks) }
     var selectedCalendarDate by remember { mutableStateOf(todayForTasks) }
+    var notificationFilter by remember { mutableStateOf("Todas") }
     val calendarParser = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
     calendarParser.isLenient = false
     val anchorCalendar = java.util.Calendar.getInstance().apply {
@@ -1696,6 +1697,20 @@ private fun PublishScreen(context: Context) {
     val upcomingAlertEvents = calendarEvents.filter { it.optString("date") > todayForTasks && it.optString("date") <= alertHorizonDate }
         .sortedBy { it.optString("date") }
     val alertPreviewEvents = (overdueAlertEvents.sortedBy { it.optString("date") } + todayAlertEvents + upcomingAlertEvents).take(5)
+    val centerNotifications = calendarEvents.sortedWith(compareBy<JSONObject>({
+        when { it.optString("date") < todayForTasks -> 0; it.optString("date") == todayForTasks -> 1; it.optString("date") <= alertHorizonDate -> 2; else -> 3 }
+    }, { it.optString("date") }))
+    val filteredNotifications = centerNotifications.filter { event ->
+        when (notificationFilter) {
+            "Atrasadas" -> event.optString("date") < todayForTasks
+            "Hoy" -> event.optString("date") == todayForTasks
+            "Próximas" -> event.optString("date") > todayForTasks && event.optString("date") <= alertHorizonDate
+            else -> true
+        }
+    }
+    val taskNotificationCount = centerNotifications.count { it.optString("kind") == "Entrega de tarea" }
+    val contentNotificationCount = centerNotifications.count { it.optString("kind") == "Entrega de contenido" }
+    val postNotificationCount = centerNotifications.count { it.optString("kind") == "Publicación programada" }
     Card(shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("📅 Agenda general de producción", fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -1718,6 +1733,52 @@ private fun PublishScreen(context: Context) {
                             Text("${alert.optString("kind")} · ${alert.optString("project")}", fontSize = 10.sp, color = Color.Gray)
                         }
                     }
+                }
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = SurfaceBg), shape = RoundedCornerShape(12.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("📬 Centro de notificaciones", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Avisos reunidos de tareas, contenido y publicaciones. Los cambios se realizan en cada módulo de origen.", fontSize = 11.sp, color = Color.Gray)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column { Text("$taskNotificationCount", fontWeight = FontWeight.Bold); Text("Tareas", fontSize = 10.sp, color = Color.Gray) }
+                        Column { Text("$contentNotificationCount", fontWeight = FontWeight.Bold); Text("Contenido", fontSize = 10.sp, color = Color.Gray) }
+                        Column { Text("$postNotificationCount", fontWeight = FontWeight.Bold); Text("Publicaciones", fontSize = 10.sp, color = Color.Gray) }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("Todas", "Atrasadas", "Hoy", "Próximas").forEach { filter ->
+                            if (notificationFilter == filter) {
+                                Button(onClick = { notificationFilter = filter }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 5.dp)) { Text(filter, fontSize = 9.sp, maxLines = 1) }
+                            } else {
+                                OutlinedButton(onClick = { notificationFilter = filter }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 5.dp)) { Text(filter, fontSize = 9.sp, maxLines = 1) }
+                            }
+                        }
+                    }
+                    if (filteredNotifications.isEmpty()) {
+                        Text("No hay notificaciones en esta categoría.", fontSize = 11.sp, color = Color.Gray)
+                    } else {
+                        filteredNotifications.take(12).forEach { notice ->
+                            val noticeDate = notice.optString("date")
+                            val noticeLabel = when {
+                                noticeDate < todayForTasks -> "ATRASADA"
+                                noticeDate == todayForTasks -> "HOY"
+                                noticeDate <= alertHorizonDate -> "PRÓXIMA"
+                                else -> "PROGRAMADA"
+                            }
+                            val noticeColor = when (noticeLabel) {
+                                "ATRASADA" -> Color(0xFFB3261E)
+                                "HOY" -> Color(0xFF9A6700)
+                                "PRÓXIMA" -> Color(0xFF246B45)
+                                else -> Color.Gray
+                            }
+                            Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("$noticeLabel · $noticeDate · ${notice.optString("title").ifBlank { "Evento sin título" }}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = noticeColor)
+                                Text("${notice.optString("kind")} · ${notice.optString("project")}", fontSize = 10.sp, color = Color.Gray)
+                            }
+                            Divider(color = Color.LightGray.copy(alpha = 0.35f))
+                        }
+                        if (filteredNotifications.size > 12) Text("Se muestran 12 de ${filteredNotifications.size} avisos. Consulta el calendario para ver el resto.", fontSize = 10.sp, color = Color.Gray)
+                    }
+                    Text("Seguimiento: ${overdueAlertEvents.size} atrasadas · ${todayAlertEvents.size} para hoy · ${upcomingAlertEvents.size} próximas en 7 días", fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
