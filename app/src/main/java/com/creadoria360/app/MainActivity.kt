@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -386,6 +386,7 @@ fun VideoCreatorApp() {
                         "Fichas" -> ProductionSceneDossierScreen(context)
                         "Dirección" -> ProductionDirectionScreen(context)
                         "Rodaje" -> ProductionShootingPlannerScreen(context)
+                        "Llamados" -> ProductionCallSheetScreen(context)
                         "Radar" -> RadarScreen()
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
@@ -3519,6 +3520,145 @@ private fun ProductionShootingPlannerScreen(context: Context) {
         dismissButton = { TextButton(onClick = { showEditor = false }) { Text("Cancelar") } }
     )
     Text("Las jornadas se guardan localmente. Los horarios y localizaciones son planificación manual; no verifican disponibilidad de personal, permisos, clima ni transporte.", color = Color.Gray, fontSize = 11.sp)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProductionCallSheetScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val storageKey = "production_call_sheets_v1"
+    data class CallSheet(val id: String, val project: String, val date: String, val callTime: String, val location: String, val address: String, val cast: String, val crew: String, val scenes: String, val contacts: String, val emergency: String, val instructions: String, val status: String, val updatedAt: Long)
+    fun readSheets(): List<CallSheet> = runCatching {
+        val array = JSONArray(prefs.getString(storageKey, "[]") ?: "[]")
+        buildList { for (i in 0 until array.length()) {
+            val o = array.optJSONObject(i) ?: continue
+            add(CallSheet(o.optString("id"), o.optString("project"), o.optString("date"), o.optString("callTime"), o.optString("location"), o.optString("address"), o.optString("cast"), o.optString("crew"), o.optString("scenes"), o.optString("contacts"), o.optString("emergency"), o.optString("instructions"), o.optString("status", "Borrador"), o.optLong("updatedAt")))
+        } }
+    }.getOrDefault(emptyList())
+    var sheets by remember { mutableStateOf(readSheets()) }
+    var filter by remember { mutableStateOf("Todas") }
+    var showEditor by remember { mutableStateOf(false) }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var project by remember { mutableStateOf(prefs.getString("cine_title", "") ?: "") }
+    var date by remember { mutableStateOf("") }
+    var callTime by remember { mutableStateOf("07:00") }
+    var location by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
+    var cast by remember { mutableStateOf("") }
+    var crew by remember { mutableStateOf("") }
+    var scenes by remember { mutableStateOf("") }
+    var contacts by remember { mutableStateOf("") }
+    var emergency by remember { mutableStateOf("") }
+    var instructions by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("Borrador") }
+    var formError by remember { mutableStateOf("") }
+    val statuses = listOf("Borrador", "Listo para enviar", "Confirmado", "Cerrado")
+    fun validDate(value: String): Boolean = runCatching {
+        val formatter = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT)
+        formatter.isLenient = false
+        formatter.parse(value.trim()) != null
+    }.getOrDefault(false) && value.trim().matches(Regex("\\d{4}-\\d{2}-\\d{2}"))
+    fun persist(updated: List<CallSheet>) {
+        val array = JSONArray()
+        updated.forEach { item -> array.put(JSONObject().apply {
+            put("id", item.id); put("project", item.project); put("date", item.date); put("callTime", item.callTime)
+            put("location", item.location); put("address", item.address); put("cast", item.cast); put("crew", item.crew)
+            put("scenes", item.scenes); put("contacts", item.contacts); put("emergency", item.emergency)
+            put("instructions", item.instructions); put("status", item.status); put("updatedAt", item.updatedAt)
+        }) }
+        prefs.edit().putString(storageKey, array.toString()).apply()
+        sheets = updated
+    }
+    fun resetEditor() {
+        editingId = null; project = prefs.getString("cine_title", "") ?: ""; date = ""; callTime = "07:00"
+        location = ""; address = ""; cast = ""; crew = ""; scenes = ""; contacts = ""; emergency = ""; instructions = ""
+        status = "Borrador"; formError = ""; showEditor = true
+    }
+    fun editSheet(item: CallSheet) {
+        editingId = item.id; project = item.project; date = item.date; callTime = item.callTime; location = item.location
+        address = item.address; cast = item.cast; crew = item.crew; scenes = item.scenes; contacts = item.contacts
+        emergency = item.emergency; instructions = item.instructions; status = item.status; formError = ""; showEditor = true
+    }
+    val visible = sheets.filter { filter == "Todas" || it.status == filter }
+        .sortedWith(compareBy<CallSheet> { it.date }.thenBy { it.callTime }.thenBy { it.project.lowercase(java.util.Locale.ROOT) })
+    val ready = sheets.count { it.status == "Listo para enviar" || it.status == "Confirmado" }
+    ModuleHeader("📋 Centro de producción y llamados", "Prepara hojas de llamado con reparto, equipo, escenas, localización, contactos e instrucciones para cada jornada.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Hojas de llamado", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Hojas guardadas: " + sheets.size + " · Listas o confirmadas: " + ready, fontSize = 12.sp)
+            Button(onClick = { resetEditor() }, modifier = Modifier.fillMaxWidth()) { Text("＋ Crear hoja de llamado") }
+        }
+    }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        (listOf("Todas") + statuses).forEach { option ->
+            FilterChip(selected = filter == option, onClick = { filter = option }, label = { Text(option) })
+        }
+    }
+    if (visible.isEmpty()) {
+        Card(shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("Todavía no hay hojas de llamado", fontWeight = FontWeight.Bold)
+                Text("Crea una hoja para reunir la información esencial de una jornada de producción.", color = Color.Gray, fontSize = 13.sp)
+            }
+        }
+    }
+    visible.forEach { item ->
+        Card(shape = RoundedCornerShape(15.dp)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(item.project.ifBlank { "Producción sin título" }, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(item.date + " · Llamado " + item.callTime + " · " + item.status, color = Purple, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                if (item.location.isNotBlank()) Text("Localización: " + item.location, fontSize = 13.sp)
+                if (item.address.isNotBlank()) Text("Dirección: " + item.address, fontSize = 12.sp)
+                if (item.cast.isNotBlank()) Text("Reparto:\n" + item.cast, fontSize = 12.sp)
+                if (item.crew.isNotBlank()) Text("Equipo:\n" + item.crew, fontSize = 12.sp)
+                if (item.scenes.isNotBlank()) Text("Escenas:\n" + item.scenes, fontSize = 12.sp)
+                if (item.contacts.isNotBlank()) Text("Contactos:\n" + item.contacts, fontSize = 12.sp)
+                if (item.emergency.isNotBlank()) Text("Emergencias: " + item.emergency, fontSize = 12.sp)
+                if (item.instructions.isNotBlank()) Text("Instrucciones:\n" + item.instructions, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { editSheet(item) }) { Text("Editar hoja") }
+                    TextButton(onClick = { persist(sheets.filterNot { it.id == item.id }) }) { Text("Eliminar", color = Color(0xFFB3261E)) }
+                }
+            }
+        }
+    }
+    if (showEditor) AlertDialog(
+        onDismissRequest = { showEditor = false },
+        title = { Text(if (editingId == null) "Nueva hoja de llamado" else "Editar hoja de llamado") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(project, { project = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Película / miniserie") }, singleLine = true)
+            OutlinedTextField(date, { date = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fecha (AAAA-MM-DD) *") }, singleLine = true, placeholder = { Text("2027-01-15") })
+            OutlinedTextField(callTime, { callTime = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Hora de llamado (HH:MM) *") }, singleLine = true)
+            OutlinedTextField(location, { location = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Localización / set") }, singleLine = true)
+            OutlinedTextField(address, { address = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Dirección y punto de acceso") }, minLines = 2)
+            OutlinedTextField(cast, { cast = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Reparto y horarios individuales") }, minLines = 3)
+            OutlinedTextField(crew, { crew = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Equipo técnico y horarios") }, minLines = 3)
+            OutlinedTextField(scenes, { scenes = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Escenas, orden y requerimientos") }, minLines = 3)
+            OutlinedTextField(contacts, { contacts = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Contactos de producción") }, minLines = 2)
+            OutlinedTextField(emergency, { emergency = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Información de emergencia / seguridad") }, minLines = 2)
+            OutlinedTextField(instructions, { instructions = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Instrucciones, vestuario, comida y notas") }, minLines = 3)
+            Text("Estado", fontWeight = FontWeight.SemiBold)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                statuses.forEach { option -> FilterChip(selected = status == option, onClick = { status = option }, label = { Text(option) }) }
+            }
+            if (formError.isNotBlank()) Text(formError, color = Color(0xFFB3261E), fontSize = 12.sp)
+        } },
+        confirmButton = { Button(onClick = {
+            when {
+                !validDate(date) -> formError = "Introduce una fecha real con formato AAAA-MM-DD."
+                !callTime.trim().matches(Regex("(?:[01]\\d|2[0-3]):[0-5]\\d")) -> formError = "La hora debe tener formato HH:MM (24 horas)."
+                project.isBlank() -> formError = "Escribe el nombre de la producción."
+                else -> {
+                    val item = CallSheet(editingId ?: java.util.UUID.randomUUID().toString(), project.trim(), date.trim(), callTime.trim(), location.trim(), address.trim(), cast.trim(), crew.trim(), scenes.trim(), contacts.trim(), emergency.trim(), instructions.trim(), status, System.currentTimeMillis())
+                    persist(if (editingId == null) sheets + item else sheets.map { if (it.id == editingId) item else it })
+                    showEditor = false
+                }
+            }
+        }) { Text("Guardar hoja") } },
+        dismissButton = { TextButton(onClick = { showEditor = false }) { Text("Cancelar") } }
+    )
+    Text("Las hojas se guardan localmente en este dispositivo. Los datos de reparto, equipo, contactos y seguridad son introducidos manualmente; el módulo no envía llamados ni verifica disponibilidad, clima, permisos o servicios de emergencia.", color = Color.Gray, fontSize = 11.sp)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
