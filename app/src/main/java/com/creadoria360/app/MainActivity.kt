@@ -1106,6 +1106,24 @@ private fun PublishScreen(context: Context) {
     var status by remember { mutableStateOf("La cola se guarda localmente. La fecha y hora son una agenda editorial; no activan publicaciones automáticas.") }
     var metricCampaignId by remember { mutableStateOf("") }
     var metricPlatform by remember { mutableStateOf("YouTube") }
+    var metricFormat by remember { mutableStateOf("") }
+    var experimentIdea by remember { mutableStateOf("") }
+    var experimentHypothesis by remember { mutableStateOf("") }
+    var experimentVariable by remember { mutableStateOf("") }
+    var experimentResult by remember { mutableStateOf("") }
+    val contentExperiments = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString("publishing_content_experiments_v1", "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    fun persistContentExperiments() {
+        val saved = JSONArray()
+        contentExperiments.forEach { saved.put(it) }
+        prefs.edit().putString("publishing_content_experiments_v1", saved.toString()).apply()
+    }
     var metricDate by remember { mutableStateOf("") }
     var metricViews by remember { mutableStateOf("") }
     var metricInteractions by remember { mutableStateOf("") }
@@ -1373,6 +1391,7 @@ private fun PublishScreen(context: Context) {
                 }
             }
             OutlinedTextField(metricDate, { metricDate = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fecha de medición") }, placeholder = { Text("AAAA-MM-DD") }, singleLine = true)
+            OutlinedTextField(metricFormat, { metricFormat = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Formato / tipo de pieza (opcional)") }, placeholder = { Text("Reel, Short, tráiler, imagen, carrusel...") }, singleLine = true)
             OutlinedTextField(metricViews, { metricViews = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Reproducciones / vistas (número)") }, singleLine = true)
             OutlinedTextField(metricInteractions, { metricInteractions = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Interacciones (número)") }, singleLine = true)
             OutlinedTextField(metricClicks, { metricClicks = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Clics (número)") }, singleLine = true)
@@ -1385,9 +1404,9 @@ private fun PublishScreen(context: Context) {
                 else if (metricDate.isBlank() || views == null || interactions == null || clicks == null || views < 0 || interactions < 0 || clicks < 0) status = "Completa la fecha y usa números enteros iguales o mayores que cero."
                 else {
                     val campaign = campaigns.firstOrNull { it.optString("id") == metricCampaignId } ?: campaigns.first()
-                    campaignMetrics.add(JSONObject().put("id", System.currentTimeMillis().toString()).put("campaignId", campaign.optString("id")).put("campaignName", campaign.optString("name")).put("platform", metricPlatform).put("date", metricDate.trim()).put("views", views).put("interactions", interactions).put("clicks", clicks).put("notes", metricNotes.trim()))
+                    campaignMetrics.add(JSONObject().put("id", System.currentTimeMillis().toString()).put("campaignId", campaign.optString("id")).put("campaignName", campaign.optString("name")).put("platform", metricPlatform).put("date", metricDate.trim()).put("views", views).put("interactions", interactions).put("clicks", clicks).put("format", metricFormat.trim()).put("notes", metricNotes.trim()))
                     persistCampaignMetrics()
-                    metricDate = ""; metricViews = ""; metricInteractions = ""; metricClicks = ""; metricNotes = ""
+                    metricDate = ""; metricViews = ""; metricInteractions = ""; metricClicks = ""; metricFormat = ""; metricNotes = ""
                     status = "Medición guardada. Los totales se actualizaron."
                 }
             }, modifier = Modifier.fillMaxWidth(), enabled = campaigns.isNotEmpty()) { Text("Guardar medición") }
@@ -1406,13 +1425,57 @@ private fun PublishScreen(context: Context) {
                 Card(colors = CardDefaults.cardColors(containerColor = SurfaceBg), shape = RoundedCornerShape(10.dp)) {
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(metric.optString("campaignName") + " · " + metric.optString("platform"), fontWeight = FontWeight.Bold)
-                        Text("Fecha: " + metric.optString("date") + " · Vistas: " + metric.optLong("views") + " · Interacciones: " + metric.optLong("interactions") + " · Clics: " + metric.optLong("clicks"), fontSize = 12.sp)
+                        Text("Fecha: " + metric.optString("date") + " · Formato: " + metric.optString("format").ifBlank { "Sin especificar" }, fontSize = 12.sp)
+                        Text("Vistas: " + metric.optLong("views") + " · Interacciones: " + metric.optLong("interactions") + " · Clics: " + metric.optLong("clicks"), fontSize = 12.sp)
                         if (metric.optString("notes").isNotBlank()) Text(metric.optString("notes"), fontSize = 12.sp)
                         TextButton(onClick = { campaignMetrics.removeAll { it.optString("id") == metric.optString("id") }; persistCampaignMetrics() }) { Text("Eliminar medición") }
                     }
                 }
             }
             Text("Las cifras son registros manuales; no se consultan estadísticas externas ni se atribuyen resultados automáticamente.", fontSize = 12.sp, color = Color.Gray)
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("💡 Laboratorio de ideas y experimentos", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Convierte una hipótesis en una prueba concreta. Registra qué cambiaste y qué ocurrió antes de decidir si repetirla.")
+            OutlinedTextField(experimentIdea, { experimentIdea = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Idea de contenido") }, minLines = 2)
+            OutlinedTextField(experimentHypothesis, { experimentHypothesis = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Hipótesis: qué esperas mejorar") }, minLines = 2)
+            OutlinedTextField(experimentVariable, { experimentVariable = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Variable que probarás (gancho, portada, CTA...)") })
+            OutlinedTextField(experimentResult, { experimentResult = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Resultado observado / notas") }, minLines = 2)
+            Button(onClick = {
+                if (experimentIdea.isBlank() || experimentHypothesis.isBlank()) status = "Completa la idea y la hipótesis para guardar el experimento."
+                else {
+                    contentExperiments.add(JSONObject().put("id", System.currentTimeMillis().toString()).put("idea", experimentIdea.trim()).put("hypothesis", experimentHypothesis.trim()).put("variable", experimentVariable.trim()).put("result", experimentResult.trim()).put("done", false))
+                    persistContentExperiments()
+                    experimentIdea = ""; experimentHypothesis = ""; experimentVariable = ""; experimentResult = ""
+                    status = "Experimento guardado."
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Guardar experimento") }
+            Text("Experimentos guardados (" + contentExperiments.size + ")", fontWeight = FontWeight.SemiBold)
+            if (contentExperiments.isEmpty()) Text("Aún no hay experimentos. Registra una primera idea.", color = Color.Gray)
+            contentExperiments.toList().asReversed().forEach { experiment ->
+                Card(colors = CardDefaults.cardColors(containerColor = SurfaceBg), shape = RoundedCornerShape(10.dp)) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(experiment.optString("idea"), fontWeight = FontWeight.Bold)
+                        Text("Hipótesis: " + experiment.optString("hypothesis"), fontSize = 12.sp)
+                        if (experiment.optString("variable").isNotBlank()) Text("Variable: " + experiment.optString("variable"), fontSize = 12.sp)
+                        if (experiment.optString("result").isNotBlank()) Text("Resultado: " + experiment.optString("result"), fontSize = 12.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = experiment.optBoolean("done", false), onCheckedChange = { checked ->
+                                experiment.put("done", checked)
+                                val idx = contentExperiments.indexOfFirst { it.optString("id") == experiment.optString("id") }
+                                if (idx >= 0) contentExperiments[idx] = JSONObject(experiment.toString())
+                                persistContentExperiments()
+                            })
+                            Text("Prueba revisada", fontSize = 12.sp)
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = { contentExperiments.removeAll { it.optString("id") == experiment.optString("id") }; persistContentExperiments() }) { Text("Eliminar") }
+                        }
+                    }
+                }
+            }
+            Text("El laboratorio no declara ganadores automáticamente: compara resultados reales y condiciones equivalentes.", fontSize = 12.sp, color = Color.Gray)
         }
     }
     Card(shape = RoundedCornerShape(16.dp)) {
@@ -1532,7 +1595,34 @@ private fun AiTeamScreen(context: Context) {
                 status = "El centro de motores está procesando la consulta…"
                 scope.launch {
                     try {
-                        val contextText = if (useMemory) history.takeLast(4).joinToString("\n\n") { turn ->
+                        val contextText = buildString {
+                            if (useMemory) {
+                                append(history.takeLast(4).joinToString("\n\n") { turn ->
+                                    "USUARIO (${turn.task}): ${turn.question.take(500)}\nASISTENTE (${turn.engine}): ${turn.answer.take(900)}"
+                                })
+                            }
+                            if (task == AiTask.PERFORMANCE_ANALYSIS || task == AiTask.CONTENT_RECOMMENDATIONS) {
+                                val metrics = runCatching { JSONArray(prefs.getString("publishing_campaign_metrics_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
+                                val campaigns = runCatching { JSONArray(prefs.getString("publishing_campaigns_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
+                                val experiments = runCatching { JSONArray(prefs.getString("publishing_content_experiments_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
+                                append("\\n\\nDATOS LOCALES DE CAMPAÑAS Y PUBLICACIONES (registros manuales del usuario; no son datos en vivo):\\n")
+                                append("CAMPAÑAS:\\n")
+                                for (i in 0 until minOf(campaigns.length(), 30)) {
+                                    val item = campaigns.optJSONObject(i) ?: continue
+                                    append("- ").append(item.optString("name")).append(" | proyecto: ").append(item.optString("project")).append(" | objetivo: ").append(item.optString("goal")).append("\\n")
+                                }
+                                append("MÉTRICAS:\\n")
+                                for (i in 0 until minOf(metrics.length(), 100)) {
+                                    val item = metrics.optJSONObject(i) ?: continue
+                                    append("- campaña: ").append(item.optString("campaignName")).append(" | plataforma: ").append(item.optString("platform")).append(" | fecha: ").append(item.optString("date")).append(" | formato: ").append(item.optString("format")).append(" | vistas: ").append(item.optLong("views")).append(" | interacciones: ").append(item.optLong("interactions")).append(" | clics: ").append(item.optLong("clicks")).append("\\n")
+                                }
+                                append("EXPERIMENTOS:\\n")
+                                for (i in 0 until minOf(experiments.length(), 60)) {
+                                    val item = experiments.optJSONObject(i) ?: continue
+                                    append("- idea: ").append(item.optString("idea")).append(" | hipótesis: ").append(item.optString("hypothesis")).append(" | variable: ").append(item.optString("variable")).append(" | resultado: ").append(item.optString("result")).append(" | revisado: ").append(item.optBoolean("done")).append("\\n")
+                                }
+                            }
+                        }
                             "USUARIO (${turn.task}): ${turn.question.take(500)}\nASISTENTE (${turn.engine}): ${turn.answer.take(900)}"
                         } else ""
                         val orchestrated = AiOrchestrator.execute(engine, backendUrl, task, request, contextText, backendToken)
