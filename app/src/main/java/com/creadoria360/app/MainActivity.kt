@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Continuidad", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -380,6 +380,7 @@ fun VideoCreatorApp() {
                 } else {
                     when (selectedSection) {
                         "Cine IA" -> CineStudioScreen()
+                        "Continuidad" -> ProductionContinuityCenterScreen(context)
                         "Radar" -> RadarScreen()
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
@@ -3246,6 +3247,130 @@ private fun DiagnosticsCenterScreen(context: Context) {
         }
     }
 }
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProductionContinuityCenterScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val storageKey = "production_continuity_records_v1"
+    data class ContinuityRecord(val id: String, val project: String, val type: String, val name: String, val episodeScene: String, val appearance: String, val voice: String, val notes: String, val updatedAt: Long)
+    fun readRecords(): List<ContinuityRecord> = runCatching {
+        val array = JSONArray(prefs.getString(storageKey, "[]") ?: "[]")
+        buildList { for (i in 0 until array.length()) {
+            val o = array.optJSONObject(i) ?: continue
+            add(ContinuityRecord(o.optString("id"), o.optString("project"), o.optString("type", "Personaje"), o.optString("name"), o.optString("episodeScene"), o.optString("appearance"), o.optString("voice"), o.optString("notes"), o.optLong("updatedAt")))
+        } }
+    }.getOrDefault(emptyList())
+    var records by remember { mutableStateOf(readRecords()) }
+    var filter by remember { mutableStateOf("Todos") }
+    var showEditor by remember { mutableStateOf(false) }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var project by remember { mutableStateOf(prefs.getString("cine_title", "") ?: "") }
+    var type by remember { mutableStateOf("Personaje") }
+    var name by remember { mutableStateOf("") }
+    var episodeScene by remember { mutableStateOf("") }
+    var appearance by remember { mutableStateOf("") }
+    var voice by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var formError by remember { mutableStateOf("") }
+    fun persist(updated: List<ContinuityRecord>) {
+        val array = JSONArray()
+        updated.forEach { record -> array.put(JSONObject().apply {
+            put("id", record.id); put("project", record.project); put("type", record.type); put("name", record.name)
+            put("episodeScene", record.episodeScene); put("appearance", record.appearance); put("voice", record.voice)
+            put("notes", record.notes); put("updatedAt", record.updatedAt)
+        }) }
+        prefs.edit().putString(storageKey, array.toString()).apply()
+        records = updated
+    }
+    fun newRecord() {
+        editingId = null; project = prefs.getString("cine_title", "") ?: ""; type = "Personaje"
+        name = ""; episodeScene = ""; appearance = ""; voice = ""; notes = ""; formError = ""; showEditor = true
+    }
+    fun editRecord(record: ContinuityRecord) {
+        editingId = record.id; project = record.project; type = record.type; name = record.name
+        episodeScene = record.episodeScene; appearance = record.appearance; voice = record.voice; notes = record.notes
+        formError = ""; showEditor = true
+    }
+    val visible = records.filter { filter == "Todos" || it.type == filter }
+        .sortedWith(compareBy<ContinuityRecord> { it.project.lowercase(java.util.Locale.ROOT) }.thenBy { it.type }.thenBy { it.name.lowercase(java.util.Locale.ROOT) })
+    val characterCount = records.count { it.type == "Personaje" }
+    val sceneCount = records.count { it.type == "Escena" }
+    val propCount = records.count { it.type == "Vestuario / objeto" }
+    ModuleHeader("🎬 Centro de continuidad audiovisual", "Conserva referencias de personajes, escenas, vestuario y objetos para mantener coherencia entre episodios y secuencias.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Biblioteca de continuidad", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Personajes: $characterCount", fontSize = 12.sp)
+                Text("Escenas: $sceneCount", fontSize = 12.sp)
+                Text("Vestuario/objetos: $propCount", fontSize = 12.sp)
+            }
+            Text("Proyecto actual de Cine IA: " + (prefs.getString("cine_title", "")?.ifBlank { "Sin título" } ?: "Sin título"), color = Color.Gray, fontSize = 12.sp)
+            Button(onClick = { newRecord() }, modifier = Modifier.fillMaxWidth()) { Text("＋ Añadir referencia") }
+        }
+    }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        listOf("Todos", "Personaje", "Escena", "Vestuario / objeto").forEach { item ->
+            FilterChip(selected = filter == item, onClick = { filter = item }, label = { Text(item) })
+        }
+    }
+    if (visible.isEmpty()) {
+        Card(shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("Todavía no hay referencias guardadas", fontWeight = FontWeight.Bold)
+                Text("Añade una ficha por personaje, escena, vestuario u objeto importante. Puedes asociarla a una película o miniserie.", color = Color.Gray, fontSize = 13.sp)
+            }
+        }
+    }
+    visible.forEach { record ->
+        Card(shape = RoundedCornerShape(15.dp)) {
+            Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(record.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(record.type + " · " + record.project.ifBlank { "Proyecto sin asignar" }, color = Purple, fontSize = 12.sp)
+                if (record.episodeScene.isNotBlank()) Text("Episodio / escena: " + record.episodeScene, fontSize = 12.sp)
+                if (record.appearance.isNotBlank()) Text("Apariencia / detalles: " + record.appearance, fontSize = 13.sp)
+                if (record.voice.isNotBlank()) Text("Voz / sonido: " + record.voice, fontSize = 13.sp)
+                if (record.notes.isNotBlank()) Text("Continuidad: " + record.notes, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { editRecord(record) }) { Text("Editar") }
+                    TextButton(onClick = { persist(records.filterNot { it.id == record.id }) }) { Text("Eliminar", color = Color(0xFFB3261E)) }
+                }
+            }
+        }
+    }
+    if (showEditor) AlertDialog(
+        onDismissRequest = { showEditor = false },
+        title = { Text(if (editingId == null) "Nueva referencia" else "Editar referencia") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(project, { project = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Película / miniserie") }, singleLine = true)
+            Text("Tipo de referencia", fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                listOf("Personaje", "Escena", "Vestuario / objeto").forEach { option ->
+                    FilterChip(selected = type == option, onClick = { type = option }, label = { Text(option) })
+                }
+            }
+            OutlinedTextField(name, { name = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Nombre o identificador *") }, singleLine = true)
+            OutlinedTextField(episodeScene, { episodeScene = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Episodio / escena") }, singleLine = true)
+            OutlinedTextField(appearance, { appearance = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Apariencia, vestuario o detalles visuales") })
+            OutlinedTextField(voice, { voice = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Voz, acento o ambiente sonoro") })
+            OutlinedTextField(notes, { notes = it }, modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Reglas de continuidad y observaciones") })
+            if (formError.isNotBlank()) Text(formError, color = Color(0xFFB3261E), fontSize = 12.sp)
+        } },
+        confirmButton = { Button(onClick = {
+            val cleanName = name.trim()
+            if (cleanName.isBlank()) formError = "Escribe un nombre o identificador."
+            else {
+                val old = records.firstOrNull { it.id == editingId }
+                val item = ContinuityRecord(editingId ?: java.util.UUID.randomUUID().toString(), project.trim(), type, cleanName, episodeScene.trim(), appearance.trim(), voice.trim(), notes.trim(), System.currentTimeMillis())
+                persist(if (old == null) records + item else records.map { if (it.id == item.id) item else it })
+                showEditor = false
+            }
+        }) { Text("Guardar referencia") } },
+        dismissButton = { TextButton(onClick = { showEditor = false }) { Text("Cancelar") } }
+    )
+    Text("Las fichas son referencias de producción guardadas localmente. No generan ni sincronizan automáticamente imágenes, voces o escenas; úsalas como guía para mantener la coherencia creativa.", color = Color.Gray, fontSize = 11.sp)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProductionTaskCenterScreen(context: Context) {
