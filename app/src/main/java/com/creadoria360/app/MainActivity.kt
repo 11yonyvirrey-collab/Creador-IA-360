@@ -440,6 +440,43 @@ private fun CineStudioScreen() {
             }.toString())
             .putString("cine_ideas", ideas).apply()
     }
+
+    fun buildProductionDossier(): String {
+        val materials = artifacts.entries.toList().sortedBy { it.key }.joinToString("\n\n") { (key, value) ->
+            "===== ${key.replace("_", " ")} =====\n$value"
+        }.ifBlank { "Todavía no hay materiales generados en la biblioteca." }
+        return listOf(
+            "DOSSIER DE PRODUCCIÓN — CREADOR IA 360",
+            "TÍTULO: $title",
+            "FORMATO: $format",
+            "GÉNERO: $genre",
+            "EXTENSIÓN: $episodes",
+            "",
+            "SINOPSIS / IDEA",
+            premise,
+            "",
+            "PERSONAJES Y CONTINUIDAD",
+            characters,
+            "",
+            "BIBLIA MAESTRA / CANON",
+            masterBible,
+            "",
+            "REGISTRO DE CONTINUIDAD",
+            continuityNotes,
+            "",
+            "EPISODIO O SECUENCIA ACTUAL",
+            episodeFocus,
+            "",
+            "ESQUEMA PRINCIPAL",
+            result,
+            "",
+            "BIBLIOTECA DE MATERIALES",
+            materials,
+            "",
+            "LABORATORIO DE IDEAS",
+            ideas
+        ).joinToString("\n")
+    }
     ModuleHeader("🎬 Cine IA Studio", "Crea películas, miniseries y universos de historias. Conserva personajes y continuidad entre episodios.")
     Card(shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -587,6 +624,17 @@ private fun CineStudioScreen() {
                 Text(ideas, fontSize = 13.sp, lineHeight = 19.sp)
             }
         }
+    }
+    OutlinedButton(onClick = {
+        val dossier = buildProductionDossier()
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Dossier de producción — $title")
+            putExtra(Intent.EXTRA_TEXT, dossier)
+        }
+        context.startActivity(Intent.createChooser(sendIntent, "Compartir dossier completo"))
+    }, modifier = Modifier.fillMaxWidth()) {
+        Text("📚 Compartir dossier completo de producción")
     }
     Text("Las herramientas de generación de películas y episodios completos se habilitarán al conectar servicios compatibles. Los proyectos y borradores de este módulo se guardan localmente.", color = Color(0xFF8A4B00), fontSize = 12.sp)
 }
