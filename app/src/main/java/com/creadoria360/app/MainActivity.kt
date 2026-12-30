@@ -1061,6 +1061,7 @@ private fun RadarScreen() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PublishScreen(context: Context) {
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
@@ -1068,33 +1069,161 @@ private fun PublishScreen(context: Context) {
     var requireApproval by remember { mutableStateOf(prefs.getBoolean("require_approval", true)) }
     val networks = listOf("YouTube", "Facebook", "Instagram", "TikTok", "X")
     val enabled = remember { mutableStateMapOf<String, Boolean>().apply { networks.forEach { put(it, prefs.getBoolean("network_$it", false)) } } }
-    ModuleHeader("🚀 Centro de publicaciones", "Conecta tus cuentas mediante los permisos oficiales de cada plataforma. La publicación automática se habilitará red por red cuando la integración esté lista.")
+    val queue = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString("publishing_queue_v1", "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    var postTitle by remember { mutableStateOf("") }
+    var scheduledAt by remember { mutableStateOf("") }
+    var caption by remember { mutableStateOf("") }
+    var hashtags by remember { mutableStateOf("") }
+    var cta by remember { mutableStateOf("") }
+    var assetNotes by remember { mutableStateOf("") }
+    var publishedUrl by remember { mutableStateOf("") }
+    var views by remember { mutableStateOf("") }
+    var interactions by remember { mutableStateOf("") }
+    val targets = remember { mutableStateMapOf<String, Boolean>().apply { networks.forEach { put(it, false) } } }
+    var status by remember { mutableStateOf("La cola se guarda localmente. La fecha y hora son una agenda editorial; no activan publicaciones automáticas.") }
+    fun persistQueue() {
+        val saved = JSONArray()
+        queue.forEach { saved.put(it) }
+        prefs.edit().putString("publishing_queue_v1", saved.toString()).apply()
+    }
+    ModuleHeader("🚀 Centro de publicaciones", "Organiza contenido para YouTube, Facebook, Instagram, TikTok y X; conserva borradores, calendario y resultados.")
     Card(shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Preferencias de distribución", fontWeight = FontWeight.Bold)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) { Text("Publicación automática", fontWeight = FontWeight.SemiBold); Text("Guardar tu preferencia", fontSize = 12.sp, color = Color.Gray) }
+                Column(Modifier.weight(1f)) {
+                    Text("Publicación automática", fontWeight = FontWeight.SemiBold)
+                    Text("Preferencia guardada; no publica sin integración oficial autorizada.", fontSize = 12.sp, color = Color.Gray)
+                }
                 Switch(checked = autoPublish, onCheckedChange = { autoPublish = it; prefs.edit().putBoolean("auto_publish", it).apply() })
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) { Text("Solicitar autorización", fontWeight = FontWeight.SemiBold); Text("Recomendado para evitar publicaciones no deseadas", fontSize = 12.sp, color = Color.Gray) }
+                Column(Modifier.weight(1f)) {
+                    Text("Solicitar autorización", fontWeight = FontWeight.SemiBold)
+                    Text("Recomendado antes de cualquier acción externa.", fontSize = 12.sp, color = Color.Gray)
+                }
                 Switch(checked = requireApproval, onCheckedChange = { requireApproval = it; prefs.edit().putBoolean("require_approval", it).apply() })
+            }
+            Divider()
+            Text("Redes objetivo", fontWeight = FontWeight.SemiBold)
+            networks.forEach { network ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(network)
+                    Switch(checked = enabled[network] == true, onCheckedChange = { value ->
+                        enabled[network] = value
+                        prefs.edit().putBoolean("network_$network", value).apply()
+                    })
+                }
+            }
+            Text("Estas opciones guardan preferencias; no conectan cuentas ni conceden permisos.", color = Color(0xFF8A4B00), fontSize = 12.sp)
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("Preparar publicación", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            OutlinedTextField(postTitle, { postTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Título o nombre de la pieza") }, singleLine = true)
+            Text("Plataformas de destino", fontWeight = FontWeight.SemiBold)
+            networks.forEach { network ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(network)
+                    Checkbox(checked = targets[network] == true, onCheckedChange = { targets[network] = it })
+                }
+            }
+            OutlinedTextField(scheduledAt, { scheduledAt = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fecha y hora previstas") }, placeholder = { Text("AAAA-MM-DD HH:MM · hora local") }, singleLine = true)
+            OutlinedTextField(caption, { caption = it }, modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Texto / descripción") })
+            OutlinedTextField(hashtags, { hashtags = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Hashtags") })
+            OutlinedTextField(cta, { cta = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Llamada a la acción") })
+            OutlinedTextField(assetNotes, { assetNotes = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Material, archivo o enlace de referencia") })
+            Text("Seguimiento manual (solo después de publicar)", fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(publishedUrl, { publishedUrl = it }, modifier = Modifier.fillMaxWidth(), label = { Text("URL real de la publicación") })
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(views, { views = it }, modifier = Modifier.weight(1f), label = { Text("Vistas") }, singleLine = true)
+                OutlinedTextField(interactions, { interactions = it }, modifier = Modifier.weight(1f), label = { Text("Interacciones") }, singleLine = true)
+            }
+            Button(onClick = {
+                val selected = networks.filter { targets[it] == true }
+                if (postTitle.isBlank() || selected.isEmpty()) {
+                    status = "Escribe un título y selecciona al menos una plataforma."
+                } else {
+                    queue.add(JSONObject().apply {
+                        put("id", System.currentTimeMillis().toString())
+                        put("title", postTitle.trim())
+                        put("platforms", JSONArray(selected))
+                        put("scheduledAt", scheduledAt.trim())
+                        put("caption", caption)
+                        put("hashtags", hashtags)
+                        put("cta", cta)
+                        put("assetNotes", assetNotes)
+                        put("publishedUrl", publishedUrl.trim())
+                        put("views", views.trim())
+                        put("interactions", interactions.trim())
+                        put("status", if (publishedUrl.isBlank()) "En preparación" else "Publicada (registrada manualmente)")
+                    })
+                    persistQueue()
+                    postTitle = ""; scheduledAt = ""; caption = ""; hashtags = ""; cta = ""; assetNotes = ""
+                    publishedUrl = ""; views = ""; interactions = ""
+                    networks.forEach { targets[it] = false }
+                    status = "Pieza guardada en la cola. La publicación externa sigue siendo manual."
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("＋ Guardar en la cola") }
+            Text(status, color = Purple, fontSize = 12.sp)
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Calendario y cola editorial (" + queue.size + ")", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            if (queue.isEmpty()) {
+                Text("Todavía no hay piezas programadas. Prepara una publicación para comenzar.", color = Color.Gray, fontSize = 13.sp)
+            } else {
+                queue.toList().forEach { post ->
+                    Card(colors = CardDefaults.cardColors(containerColor = SurfaceBg), shape = RoundedCornerShape(12.dp)) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(post.optString("title", "Publicación"), fontWeight = FontWeight.Bold)
+                            Text(post.optJSONArray("platforms")?.let { arr -> (0 until arr.length()).joinToString(" · ") { arr.optString(it) } } ?: "Sin plataforma", fontSize = 12.sp, color = Purple)
+                            Text("Fecha prevista: " + post.optString("scheduledAt").ifBlank { "Por definir" }, fontSize = 12.sp)
+                            Text("Estado: " + post.optString("status", "En preparación"), fontSize = 12.sp)
+                            if (post.optString("publishedUrl").isNotBlank()) Text("Enlace: " + post.optString("publishedUrl"), fontSize = 12.sp)
+                            if (post.optString("views").isNotBlank() || post.optString("interactions").isNotBlank()) {
+                                Text("Resultados registrados: " + post.optString("views", "—") + " vistas · " + post.optString("interactions", "—") + " interacciones", fontSize = 12.sp)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = {
+                                    post.put("status", "Publicada (registrada manualmente)")
+                                    val index = queue.indexOfFirst { it.optString("id") == post.optString("id") }
+                                    if (index >= 0) queue[index] = JSONObject(post.toString())
+                                    persistQueue()
+                                    status = "Estado actualizado manualmente. No se realizó ninguna publicación."
+                                }) { Text("Registrar como publicada") }
+                                TextButton(onClick = {
+                                    queue.removeAll { it.optString("id") == post.optString("id") }
+                                    persistQueue()
+                                    status = "Pieza retirada de la cola local."
+                                }) { Text("Eliminar") }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
     Card(shape = RoundedCornerShape(16.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Redes que quieres utilizar", fontWeight = FontWeight.Bold)
-            networks.forEach { network ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(network)
-                    Switch(checked = enabled[network] == true, onCheckedChange = { value -> enabled[network] = value; prefs.edit().putBoolean("network_$network", value).apply() })
-                }
-            }
-            Text("Estas opciones guardan tus preferencias; todavía no conectan cuentas ni publican contenido.", color = Color(0xFF8A4B00), fontSize = 12.sp)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Revisión antes de publicar", fontWeight = FontWeight.Bold)
+            Text("• Verifica derechos de música, imágenes, voces, logos y material de terceros.")
+            Text("• Adapta proporción, duración, subtítulos, texto alternativo y zona segura.")
+            Text("• Revisa enlaces, ortografía, CTA, audiencia y posibles spoilers.")
+            Text("• Registra métricas solo cuando la plataforma las muestre; no se inventan resultados.")
+            Text("La cola es local. No envía contenido a redes ni programa tareas del sistema.")
         }
     }
 }
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AiTeamScreen(context: Context) {
