@@ -374,7 +374,7 @@ fun VideoCreatorApp() {
                         }
                     }
                 }
-                Text("Versión 1.7.0· Creador IA 360 · Módulos en desarrollo", color = Color.Gray, fontSize = 11.sp)
+                Text("Versión 1.8.0 · Creador IA 360 · Módulos en desarrollo", color = Color.Gray, fontSize = 11.sp)
                 } else {
                     when (selectedSection) {
                         "Cine IA" -> CineStudioScreen()
@@ -401,6 +401,9 @@ private fun CineStudioScreen() {
     var episodes by remember { mutableStateOf(prefs.getString("cine_episodes", "6 episodios") ?: "6 episodios") }
     var premise by remember { mutableStateOf(prefs.getString("cine_premise", "Tres amigos se embarcan en una aventura inesperada por México.") ?: "") }
     var characters by remember { mutableStateOf(prefs.getString("cine_characters", "Personajes originales con apariencia, voz y personalidad constantes.") ?: "") }
+    var masterBible by remember { mutableStateOf(prefs.getString("cine_master_bible_v1", "") ?: "") }
+    var continuityNotes by remember { mutableStateOf(prefs.getString("cine_continuity_notes_v1", "") ?: "") }
+    var episodeFocus by remember { mutableStateOf(prefs.getString("cine_episode_focus_v1", "") ?: "") }
     var result by remember { mutableStateOf(prefs.getString("cine_outline", "") ?: "") }
     val artifacts = remember {
         mutableStateMapOf<String, String>().apply {
@@ -428,6 +431,9 @@ private fun CineStudioScreen() {
         prefs.edit().putString("cine_title", title).putString("cine_format", format)
             .putString("cine_genre", genre).putString("cine_episodes", episodes)
             .putString("cine_premise", premise).putString("cine_characters", characters)
+            .putString("cine_master_bible_v1", masterBible)
+            .putString("cine_continuity_notes_v1", continuityNotes)
+            .putString("cine_episode_focus_v1", episodeFocus)
             .putString("cine_outline", result)
             .putString("cine_artifacts_v1", JSONObject().apply {
                 artifacts.forEach { (key, value) -> put(key, value) }
@@ -465,6 +471,10 @@ private fun CineStudioScreen() {
             }
             OutlinedTextField(premise, { premise = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Idea o sinopsis") }, placeholder = { Text("Describe la historia que quieres contar") })
             OutlinedTextField(characters, { characters = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Personajes y continuidad") }, placeholder = { Text("Nombres, aspecto, voces, relaciones y rasgos") })
+            Text("Biblia maestra de la producción", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            OutlinedTextField(masterBible, { masterBible = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Canon: mundo, reglas y decisiones inamovibles") }, placeholder = { Text("Época, lugares, reglas del universo, tono, historia previa y hechos que no deben cambiar") })
+            OutlinedTextField(continuityNotes, { continuityNotes = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Registro de continuidad") }, placeholder = { Text("Qué ocurrió, estado de cada personaje, objetos, heridas, relaciones y cabos pendientes") })
+            OutlinedTextField(episodeFocus, { episodeFocus = it; persist() }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Episodio o secuencia que desarrollaremos") }, placeholder = { Text("Ej. Episodio 2: el grupo llega a Guadalajara y descubre una pista") })
             Text("Producción asistida por IA", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             ExposedDropdownMenuBox(expanded = aiTaskMenu, onExpandedChange = { aiTaskMenu = !aiTaskMenu }) {
                 OutlinedTextField(aiTask.title, {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(),
@@ -493,6 +503,10 @@ private fun CineStudioScreen() {
                             EXTENSIÓN: $episodes
                             SINOPSIS / IDEA: $premise
                             PERSONAJES Y CONTINUIDAD: $characters
+                            BIBLIA MAESTRA / CANON: $masterBible
+                            REGISTRO DE CONTINUIDAD: $continuityNotes
+                            EPISODIO O SECUENCIA ACTUAL: $episodeFocus
+                            INSTRUCCIÓN: respeta el canon y el registro; si detectas contradicciones, enuméralas y propone cómo resolverlas sin modificar datos silenciosamente.
                             $directorContext
                             Desarrolla esta solicitud como parte de una producción audiovisual coherente. No sobrescribas ni contradigas decisiones previas sin señalarlo.
                         """.trimIndent()
@@ -517,7 +531,7 @@ private fun CineStudioScreen() {
                 } else {
                     "ACTO I — PRESENTACIÓN\nPresenta protagonistas, mundo, objetivo y detonante.\n\nACTO II — CONFLICTO\nEscala los obstáculos, revela información y lleva a los personajes a una decisión difícil.\n\nACTO III — RESOLUCIÓN\nClímax, consecuencias y cierre emocional."
                 }
-                result = "TÍTULO: $title\nFORMATO: $format\nGÉNERO: $genre\nSINOPSIS: $premise\nPERSONAJES: $characters\n\nESTRUCTURA DE PRODUCCIÓN\n$structure\n\nNOTA: Este es un esquema inicial editable; la generación audiovisual con IA requiere conectar proveedores de video, imagen y voz."
+                result = "TÍTULO: $title\nFORMATO: $format\nGÉNERO: $genre\nSINOPSIS: $premise\nPERSONAJES: $characters\nBIBLIA MAESTRA: $masterBible\nCONTINUIDAD: $continuityNotes\nSECUENCIA ACTUAL: $episodeFocus\n\nESTRUCTURA DE PRODUCCIÓN\n$structure\n\nNOTA: Este es un esquema inicial editable; la generación audiovisual con IA requiere conectar proveedores de video, imagen y voz."
                 artifacts["LOCAL_OUTLINE"] = result
                 persist()
             }, modifier = Modifier.fillMaxWidth()) { Text("Crear esquema local básico") }
