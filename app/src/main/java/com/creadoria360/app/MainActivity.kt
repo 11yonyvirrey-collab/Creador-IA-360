@@ -1545,15 +1545,39 @@ private fun PublishScreen(context: Context) {
                 }
             }
             Divider()
+            val expandedProductionIds = remember { mutableStateMapOf<String, Boolean>() }
             Text("Películas y miniseries", fontWeight = FontWeight.SemiBold)
             if (independentProductions.isEmpty()) {
                 Text("Todavía no hay producciones guardadas. Guarda una desde Cine IA Studio para que aparezca aquí.", fontSize = 12.sp, color = Color.Gray)
             } else {
                 independentProductions.toList().sortedBy { it.optString("title").lowercase() }.forEach { entry ->
                     val data = entry.optJSONObject("data") ?: JSONObject()
-                    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val entryId = entry.optString("title")
+                    val isExpanded = expandedProductionIds[entryId] == true
+                    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(entry.optString("title", "Producción sin título"), fontWeight = FontWeight.SemiBold)
                         Text(listOf(data.optString("formatType"), data.optString("genre"), data.optString("episodes")).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Ficha guardada" }, fontSize = 11.sp, color = Color.Gray)
+                        TextButton(onClick = { expandedProductionIds[entryId] = !isExpanded }) {
+                            Text(if (isExpanded) "Ocultar ficha" else "Consultar ficha y progreso")
+                        }
+                        if (isExpanded) {
+                            val stageProgress = data.optJSONObject("stageProgress") ?: JSONObject()
+                            val stageKeys = stageProgress.keys().asSequence().toList()
+                            val completedCount = stageKeys.count { stageProgress.optBoolean(it, false) }
+                            Text("Etapas completadas: $completedCount de ${stageKeys.size}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Materiales guardados: ${data.optJSONObject("artifacts")?.length() ?: 0}", fontSize = 12.sp)
+                            listOf(
+                                "Sinopsis" to "premise",
+                                "Personajes" to "characters",
+                                "Enfoque del episodio" to "episodeFocus",
+                                "Plan de producción" to "productionPlan",
+                                "Calendario de rodaje" to "shootingCalendar",
+                                "Presupuesto" to "budgetLimit"
+                            ).forEach { (label, key) ->
+                                val value = data.optString(key)
+                                if (value.isNotBlank()) Text("$label: $value", fontSize = 12.sp)
+                            }
+                        }
                     }
                 }
             }
