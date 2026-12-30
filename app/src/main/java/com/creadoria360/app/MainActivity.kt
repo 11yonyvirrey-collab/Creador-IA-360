@@ -1499,6 +1499,24 @@ private fun PublishScreen(context: Context) {
         contentPipeline.forEach { saved.put(it) }
         prefs.edit().putString("publishing_content_pipeline_v1", saved.toString()).apply()
     }
+    var workTaskTitle by remember { mutableStateOf("") }
+    var workTaskDeliverable by remember { mutableStateOf("") }
+    var workTaskBlocker by remember { mutableStateOf("") }
+    var workTaskPriority by remember { mutableStateOf("Normal") }
+    val workTaskStatuses = listOf("Pendiente", "En curso", "Bloqueada", "Terminada")
+    val workTasks = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString("publishing_work_tasks_v1", "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    fun persistWorkTasks() {
+        val saved = JSONArray()
+        workTasks.forEach { saved.put(it) }
+        prefs.edit().putString("publishing_work_tasks_v1", saved.toString()).apply()
+    }
     Card(shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text("🧭 Planificador inteligente de producción", fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -1580,6 +1598,61 @@ private fun PublishScreen(context: Context) {
                 }
             }
             Text("El estado solo cambia cuando lo actualizas; añadir una pieza no significa que esté producida ni publicada.", fontSize = 11.sp, color = Color.Gray)
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Lista operativa, entregables y bloqueos", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Convierte el plan en acciones concretas y registra qué impide avanzar.", fontSize = 12.sp, color = Color.Gray)
+            OutlinedTextField(workTaskTitle, { workTaskTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Tarea concreta") }, singleLine = true)
+            OutlinedTextField(workTaskDeliverable, { workTaskDeliverable = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Entregable o criterio de terminado") }, minLines = 2)
+            OutlinedTextField(workTaskBlocker, { workTaskBlocker = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Bloqueo o dependencia (opcional)") }, minLines = 2)
+            Button(onClick = {
+                if (workTaskTitle.isBlank()) {
+                    status = "Escribe una tarea antes de guardarla."
+                } else {
+                    workTasks.add(JSONObject().apply {
+                        put("id", java.util.UUID.randomUUID().toString())
+                        put("title", workTaskTitle.trim())
+                        put("deliverable", workTaskDeliverable.trim())
+                        put("blocker", workTaskBlocker.trim())
+                        put("priority", workTaskPriority)
+                        put("status", if (workTaskBlocker.isBlank()) "Pendiente" else "Bloqueada")
+                    })
+                    persistWorkTasks()
+                    workTaskTitle = ""; workTaskDeliverable = ""; workTaskBlocker = ""
+                    status = "Tarea operativa guardada."
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Añadir tarea operativa") }
+            Text("Seguimiento · ${workTasks.size} tarea(s)", fontWeight = FontWeight.SemiBold)
+            if (workTasks.isEmpty()) Text("No hay tareas operativas registradas.", fontSize = 12.sp, color = Color.Gray)
+            workTasks.toList().asReversed().forEach { taskItem ->
+                Card(colors = CardDefaults.cardColors(containerColor = SurfaceBg), shape = RoundedCornerShape(10.dp)) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(taskItem.optString("title"), fontWeight = FontWeight.SemiBold)
+                        if (taskItem.optString("deliverable").isNotBlank()) Text("Entregable: ${taskItem.optString("deliverable")}", fontSize = 12.sp)
+                        if (taskItem.optString("blocker").isNotBlank()) Text("Bloqueo: ${taskItem.optString("blocker")}", fontSize = 12.sp, color = Color(0xFF8A4B00))
+                        var taskStatusMenu by remember(taskItem.optString("id")) { mutableStateOf(false) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                OutlinedButton(onClick = { taskStatusMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Estado: ${taskItem.optString("status")}", maxLines = 1) }
+                                DropdownMenu(expanded = taskStatusMenu, onDismissRequest = { taskStatusMenu = false }) {
+                                    workTaskStatuses.forEach { nextStatus ->
+                                        DropdownMenuItem(text = { Text(nextStatus) }, onClick = {
+                                            taskItem.put("status", nextStatus)
+                                            val idx = workTasks.indexOfFirst { it.optString("id") == taskItem.optString("id") }
+                                            if (idx >= 0) workTasks[idx] = JSONObject(taskItem.toString())
+                                            persistWorkTasks(); taskStatusMenu = false
+                                        })
+                                    }
+                                }
+                            }
+                            TextButton(onClick = { workTasks.removeAll { it.optString("id") == taskItem.optString("id") }; persistWorkTasks() }) { Text("Eliminar") }
+                        }
+                    }
+                }
+            }
+            Text("Marca una tarea como terminada solo después de comprobar el entregable. Los bloqueos se registran manualmente.", fontSize = 11.sp, color = Color.Gray)
         }
     }
     Card(shape = RoundedCornerShape(16.dp)) {
@@ -1709,20 +1782,26 @@ private fun AiTeamScreen(context: Context) {
                                 val pipeline = runCatching { JSONArray(prefs.getString("publishing_content_pipeline_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
                                 val queueData = runCatching { JSONArray(prefs.getString("publishing_queue_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
                                 val campaignsData = runCatching { JSONArray(prefs.getString("publishing_campaigns_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
-                                append("\\n\\nTABLERO LOCAL DE PRODUCCIÓN (datos manuales; no implica tareas completadas):\\n")
+                                append("\n\nTABLERO LOCAL DE PRODUCCIÓN (datos manuales; no implica tareas completadas):\n")
                                 for (i in 0 until minOf(pipeline.length(), 100)) {
                                     val item = pipeline.optJSONObject(i) ?: continue
-                                    append("- ").append(item.optString("title")).append(" | proyecto: ").append(item.optString("project")).append(" | tipo: ").append(item.optString("type")).append(" | plataforma: ").append(item.optString("platform")).append(" | prioridad: ").append(item.optString("priority")).append(" | fecha: ").append(item.optString("dueDate")).append(" | etapa: ").append(item.optString("stage")).append(" | notas: ").append(item.optString("notes")).append("\\n")
+                                    append("- ").append(item.optString("title")).append(" | proyecto: ").append(item.optString("project")).append(" | tipo: ").append(item.optString("type")).append(" | plataforma: ").append(item.optString("platform")).append(" | prioridad: ").append(item.optString("priority")).append(" | fecha: ").append(item.optString("dueDate")).append(" | etapa: ").append(item.optString("stage")).append(" | notas: ").append(item.optString("notes")).append("\n")
                                 }
-                                append("CAMPAÑAS EXISTENTES:\\n")
+                                append("CAMPAÑAS EXISTENTES:\n")
                                 for (i in 0 until minOf(campaignsData.length(), 40)) {
                                     val item = campaignsData.optJSONObject(i) ?: continue
-                                    append("- ").append(item.optString("name")).append(" | proyecto: ").append(item.optString("project")).append(" | objetivo: ").append(item.optString("goal")).append("\\n")
+                                    append("- ").append(item.optString("name")).append(" | proyecto: ").append(item.optString("project")).append(" | objetivo: ").append(item.optString("goal")).append("\n")
                                 }
-                                append("COLA EDITORIAL:\\n")
+                                append("COLA EDITORIAL:\n")
                                 for (i in 0 until minOf(queueData.length(), 60)) {
                                     val item = queueData.optJSONObject(i) ?: continue
-                                    append("- ").append(item.optString("title")).append(" | estado: ").append(item.optString("status")).append(" | plataformas: ").append(item.optString("platforms")).append("\\n")
+                                    append("- ").append(item.optString("title")).append(" | estado: ").append(item.optString("status")).append(" | plataformas: ").append(item.optString("platforms")).append("\n")
+                                }
+                                append("TAREAS OPERATIVAS Y BLOQUEOS:\n")
+                                val tasksData = runCatching { JSONArray(prefs.getString("publishing_work_tasks_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
+                                for (i in 0 until minOf(tasksData.length(), 100)) {
+                                    val item = tasksData.optJSONObject(i) ?: continue
+                                    append("- ").append(item.optString("title")).append(" | estado: ").append(item.optString("status")).append(" | prioridad: ").append(item.optString("priority")).append(" | entregable: ").append(item.optString("deliverable")).append(" | bloqueo: ").append(item.optString("blocker")).append("\n")
                                 }
                             }
                             if (task == AiTask.PERFORMANCE_ANALYSIS || task == AiTask.CONTENT_RECOMMENDATIONS) {
