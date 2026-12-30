@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -392,6 +392,7 @@ fun VideoCreatorApp() {
                         "Rentabilidad" -> ProjectProfitabilityScreen(context)
                         "Presupuestos" -> ProjectBudgetPlanningScreen(context)
                         "Reportes" -> ReportCenterScreen(context)
+                        "Respaldos" -> BackupCenterScreen(context)
                         "Ajustes" -> SettingsScreen(context, savedProjects)
                     }
                 }
@@ -3157,6 +3158,136 @@ private fun BrandAgreementsScreen(context: Context) {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BackupCenterScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    var status by remember { mutableStateOf("Crea una copia completa antes de cambiar de teléfono o reinstalar la aplicación.") }
+    var backupJson by remember { mutableStateOf("") }
+    var restorePreview by remember { mutableStateOf<JSONObject?>(null) }
+    var showRestoreDialog by remember { mutableStateOf(false) }
+    fun isSensitiveKey(key: String): Boolean {
+        val normalized = key.lowercase(java.util.Locale.ROOT)
+        return normalized.contains("token") || normalized.contains("secret") || normalized.contains("api_key") || normalized.contains("apikey") || normalized.contains("password")
+    }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(backupJson.toByteArray(Charsets.UTF_8)) }
+                    ?: error("No se pudo abrir el archivo de destino.")
+            }.onSuccess { status = "Copia de seguridad exportada correctamente."; Toast.makeText(context, "Respaldo guardado", Toast.LENGTH_SHORT).show() }
+             .onFailure { status = "No se pudo exportar el respaldo: ${it.message ?: "error de archivo"}" }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ?: error("No se pudo leer el archivo seleccionado.")
+                require(raw.length <= 20_000_000) { "El archivo supera el tamaño permitido." }
+                val backup = JSONObject(raw)
+                require(backup.optString("format") == "creador-ia-360-full-backup") { "El archivo no es un respaldo completo de Creador IA 360." }
+                require(backup.optInt("schemaVersion") == 1) { "La versión del respaldo no es compatible." }
+                require(backup.optString("package") == context.packageName) { "El respaldo pertenece a otra aplicación." }
+                val values = backup.optJSONObject("preferences") ?: error("El respaldo no contiene preferencias.")
+                require(values.length() > 0) { "El respaldo está vacío." }
+                val keys = values.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val entry = values.optJSONObject(key) ?: error("Entrada de respaldo inválida: $key")
+                    require(!isSensitiveKey(key)) { "El respaldo contiene un campo privado no admitido." }
+                    require(entry.optString("type") in setOf("string", "boolean", "int", "long", "float", "stringSet")) { "Tipo de dato no compatible." }
+                    if (entry.optString("type") == "stringSet") require(entry.optJSONArray("value") != null) { "Conjunto de datos inválido." }
+                }
+                restorePreview = backup
+                showRestoreDialog = true
+                status = "Respaldo validado. Confirma la restauración para combinar sus datos con los actuales."
+            }.onFailure { status = "No se pudo validar el respaldo: ${it.message ?: "archivo inválido"}" }
+        }
+    }
+    fun createBackup(): String {
+        val values = JSONObject()
+        prefs.all.forEach { (key, value) ->
+            if (!isSensitiveKey(key)) {
+                val entry = JSONObject()
+                when (value) {
+                    is String -> entry.put("type", "string").put("value", value)
+                    is Boolean -> entry.put("type", "boolean").put("value", value)
+                    is Int -> entry.put("type", "int").put("value", value)
+                    is Long -> entry.put("type", "long").put("value", value)
+                    is Float -> entry.put("type", "float").put("value", value.toDouble())
+                    is Set<*> -> entry.put("type", "stringSet").put("value", JSONArray(value.filterIsInstance<String>()))
+                    else -> return@forEach
+                }
+                values.put(key, entry)
+            }
+        }
+        return JSONObject().apply {
+            put("format", "creador-ia-360-full-backup")
+            put("schemaVersion", 1)
+            put("package", context.packageName)
+            put("createdAt", System.currentTimeMillis())
+            put("preferences", values)
+        }.toString(2)
+    }
+    if (showRestoreDialog) {
+        AlertDialog(
+            onDismissRequest = { showRestoreDialog = false },
+            title = { Text("Confirmar restauración") },
+            text = { Text("Se combinarán los datos del respaldo con los actuales. Las claves incluidas en el archivo reemplazarán sus valores actuales; las demás se conservarán. Se omiten credenciales y tokens privados. ¿Deseas continuar?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val backup = restorePreview
+                    if (backup != null) {
+                        runCatching {
+                            val values = backup.getJSONObject("preferences")
+                            val editor = prefs.edit()
+                            val keys = values.keys()
+                            while (keys.hasNext()) {
+                                val key = keys.next(); val entry = values.getJSONObject(key)
+                                when (entry.getString("type")) {
+                                    "string" -> editor.putString(key, entry.optString("value"))
+                                    "boolean" -> editor.putBoolean(key, entry.optBoolean("value"))
+                                    "int" -> editor.putInt(key, entry.getInt("value"))
+                                    "long" -> editor.putLong(key, entry.getLong("value"))
+                                    "float" -> editor.putFloat(key, entry.getDouble("value").toFloat())
+                                    "stringSet" -> {
+                                        val array = entry.getJSONArray("value")
+                                        val set = buildSet { for (i in 0 until array.length()) add(array.getString(i)) }
+                                        editor.putStringSet(key, set)
+                                    }
+                                }
+                            }
+                            check(editor.commit()) { "No se pudieron guardar todos los datos." }
+                        }.onSuccess { status = "Respaldo restaurado. Cierra y vuelve a abrir las secciones para actualizar sus datos."; Toast.makeText(context, "Restauración completada", Toast.LENGTH_LONG).show() }
+                         .onFailure { status = "La restauración no se completó: ${it.message ?: "error"}" }
+                    }
+                    showRestoreDialog = false; restorePreview = null
+                }) { Text("Restaurar") }
+            },
+            dismissButton = { TextButton(onClick = { showRestoreDialog = false; restorePreview = null }) { Text("Cancelar") } }
+        )
+    }
+    ModuleHeader("🛡️ Centro de respaldos", "Protege los datos locales de tus proyectos y módulos con copias JSON que puedes guardar fuera del dispositivo.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Copia completa", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Incluye proyectos, borradores, producciones, ingresos, gastos, presupuestos, acuerdos y configuraciones guardadas en el almacenamiento local compatible.", fontSize = 13.sp)
+            Button(onClick = { backupJson = createBackup(); exportLauncher.launch("Creador_IA_360_respaldo.json") }, modifier = Modifier.fillMaxWidth()) { Text("Crear y guardar respaldo") }
+            OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Seleccionar respaldo para restaurar") }
+            if (status.isNotBlank()) Text(status, fontSize = 12.sp, color = if (status.startsWith("No se pudo") || status.startsWith("La restauración")) Color(0xFFB3261E) else Color(0xFF237547))
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Protección y límites", fontWeight = FontWeight.Bold)
+            Text("• Las credenciales, tokens, contraseñas y claves privadas se excluyen del archivo.")
+            Text("• La restauración combina datos; no borra claves que no estén en el respaldo.")
+            Text("• Los valores incluidos reemplazan los de la misma clave para recuperar el estado guardado.")
+            Text("• Guarda el archivo en un lugar seguro. No lo compartas públicamente.")
+            Text("• La copia local no sustituye un respaldo externo frecuente.", color = Color(0xFF8A4B00), fontSize = 12.sp)
+        }
+    }
+}
 @Composable
 private fun ReportCenterScreen(context: Context) {
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
