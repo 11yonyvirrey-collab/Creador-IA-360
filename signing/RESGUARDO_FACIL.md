@@ -1,33 +1,32 @@
 # Respaldo fácil de Creador IA 360
 
 ## Dónde encontrarlo
-La documentación y el inventario público de identidad se guardan aquí:
-`signing/`
+La documentación pública de firma está en la carpeta `signing/`. El proyecto Gradle incluye `gradlew`, `gradlew.bat`, `gradle/wrapper/gradle-wrapper.properties` y el wrapper JAR; por tanto, el wrapper ya está presente en esta rama.
 
-Este directorio debe contener únicamente documentación, huellas públicas y comprobaciones. Nunca se debe subir aquí el keystore privado, su contraseña, el alias secreto ni el Base64.
+## Seguridad: qué guardar y dónde
+- En `signing/` solo se guardan instrucciones, huellas públicas verificadas y comprobaciones.
+- El keystore original (.jks/.keystore) y sus contraseñas nunca deben subirse al repositorio, a un ZIP público ni a un commit.
+- Conserva el keystore original cifrado en dos ubicaciones privadas bajo tu control. Guarda las contraseñas y el alias por separado en un gestor de contraseñas.
+- Para compilación remota, configura en GitHub Actions Secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASSWORD`. Los valores no se pueden recuperar desde GitHub una vez guardados.
 
-## Estructura recomendada
-- `signing/README.md`: reglas de seguridad y recuperación.
-- `signing/RESGUARDO_FACIL.md`: este procedimiento.
-- `signing/identidad-publica.txt`: paquete, versión y huella SHA-256 pública de la firma una vez obtenida desde el APK original.
-- Copia privada cifrada del keystore: fuera del repositorio, en dos ubicaciones seguras (por ejemplo, almacenamiento personal cifrado y USB cifrada).
-- Credenciales: gestor de contraseñas, separadas de las copias del keystore.
+## Identidad de la app
+- applicationId: `com.creadoria360.app`
+- Versión de referencia: `1.7.0` (versionCode 7)
+- La pantalla Ajustes incluye la tarjeta “Respaldo y seguridad”, que muestra el paquete, la versión instalada y la huella SHA-256 del certificado de firma, y permite compartir/guardar esos datos públicos.
+- La huella de `identidad-publica.txt` permanece pendiente hasta compararla con el APK original o el keystore original. No inventar una huella.
 
-## Identidad que debe conservarse
-- Paquete Android: `com.creadoria360.app`
-- Versión de referencia en la rama: `1.7.0` (versionCode 7)
-- La huella SHA-256 debe calcularse desde el certificado del APK instalado/original o desde el keystore confirmado. No inventarla ni sustituirla por una huella nueva.
-- Las actualizaciones deben mantener el mismo applicationId y estar firmadas con el mismo certificado de firma. Si se cambia el certificado, Android normalmente rechazará la actualización como conflicto de paquete.
+## Compilar y actualizar
+El workflow `.github/workflows/android.yml` compila una APK release solo cuando están presentes los cuatro secretos de firma. Si faltan, genera una APK DEBUG identificada claramente como no apta para actualizar una instalación release. Para actualizar sobre la misma aplicación se requiere el mismo applicationId y el mismo certificado de firma; cambiar la clave puede provocar “conflicto de paquete”.
 
 ## Recuperación
-1. Recuperar el keystore original desde una de las copias cifradas.
-2. Verificar su certificado SHA-256 contra `identidad-publica.txt`.
-3. Configurar las credenciales como GitHub Actions Secrets (nunca en archivos del repositorio).
-4. Compilar y firmar con esa misma clave.
-5. Antes de instalar, comprobar que el APK nuevo tiene el mismo applicationId y certificado.
+1. Recuperar el keystore original desde una copia privada cifrada.
+2. Verificar su certificado SHA-256 contra la huella obtenida de la instalación/APK original.
+3. Configurar los cuatro GitHub Actions Secrets sin publicarlos.
+4. Ejecutar el workflow y comprobar la firma del APK generado antes de instalar.
+5. Mantener intactos los proyectos y datos existentes durante la actualización.
 
 ## Límite importante
-La huella SHA-256 es un identificador público y sirve para comparar; no permite reconstruir la clave privada. Si se pierden el keystore y todas las copias, no se puede recuperar la misma firma.
+La huella SHA-256 es pública y sirve para comparar certificados; no permite reconstruir una clave privada. Ni GitHub Actions ni la aplicación pueden recuperar automáticamente un keystore perdido. Si se pierden el original y todas sus copias, no se puede reproducir la misma firma.
 
-## Estado de implementación
-Este documento organiza el respaldo, pero no crea ni descubre el keystore original, no configura por sí solo GitHub Actions y no añade todavía una pantalla de huella dentro de la app. Esos pasos requieren identificar primero la firma original y verificar el workflow de compilación existente.
+## Estado comprobado
+La rama contiene los scripts y archivos del Gradle Wrapper. La pantalla de identidad de firma está implementada en `MainActivity.kt`. El workflow ahora puede compilar; la firma de actualización sigue pendiente de identificar y configurar el keystore original. No se ha creado ni sustituido ninguna clave privada.
