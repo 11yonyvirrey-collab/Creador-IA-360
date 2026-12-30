@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -394,6 +394,7 @@ fun VideoCreatorApp() {
                         "Reportes" -> ReportCenterScreen(context)
                         "Respaldos" -> BackupCenterScreen(context)
                         "Diagnóstico" -> DiagnosticsCenterScreen(context)
+                        "Tareas" -> ProductionTaskCenterScreen(context)
                         "Ajustes" -> SettingsScreen(context, savedProjects)
                     }
                 }
@@ -3220,6 +3221,115 @@ private fun DiagnosticsCenterScreen(context: Context) {
             Text("• Este diagnóstico revisa formatos JSON seleccionados; no sustituye pruebas completas ni analiza el hardware, la red o los permisos del sistema.", color = Color(0xFF8A4B00), fontSize = 12.sp)
         }
     }
+}
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProductionTaskCenterScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val storageKey = "production_tasks_v1"
+    data class Task(val id: String, val title: String, val project: String, val description: String, val dueDate: String, val priority: String, val status: String, val createdAt: Long, val updatedAt: Long)
+    fun readTasks(): List<Task> = runCatching {
+        val array = JSONArray(prefs.getString(storageKey, "[]") ?: "[]")
+        buildList { for (i in 0 until array.length()) {
+            val o = array.optJSONObject(i) ?: continue
+            add(Task(o.optString("id"), o.optString("title"), o.optString("project"), o.optString("description"), o.optString("dueDate"), o.optString("priority", "Media"), o.optString("status", "Pendiente"), o.optLong("createdAt"), o.optLong("updatedAt")))
+        } }
+    }.getOrDefault(emptyList())
+    var tasks by remember { mutableStateOf(readTasks()) }
+    var filter by remember { mutableStateOf("Todas") }
+    var showEditor by remember { mutableStateOf(false) }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var title by remember { mutableStateOf("") }
+    var project by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var dueDate by remember { mutableStateOf("") }
+    var priority by remember { mutableStateOf("Media") }
+    var formError by remember { mutableStateOf("") }
+    val today = remember { java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date()) }
+    fun persist(updated: List<Task>) {
+        val array = JSONArray()
+        updated.forEach { task -> array.put(JSONObject().apply {
+            put("id", task.id); put("title", task.title); put("project", task.project); put("description", task.description)
+            put("dueDate", task.dueDate); put("priority", task.priority); put("status", task.status)
+            put("createdAt", task.createdAt); put("updatedAt", task.updatedAt)
+        }) }
+        prefs.edit().putString(storageKey, array.toString()).apply()
+        tasks = updated
+    }
+    fun openNew() { editingId = null; title = ""; project = ""; description = ""; dueDate = ""; priority = "Media"; formError = ""; showEditor = true }
+    fun openEdit(task: Task) { editingId = task.id; title = task.title; project = task.project; description = task.description; dueDate = task.dueDate; priority = task.priority; formError = ""; showEditor = true }
+    val visible = tasks.filter { filter == "Todas" || it.status == filter }.sortedWith(compareBy<Task> { if (it.dueDate.isBlank()) "9999-99-99" else it.dueDate }.thenByDescending { it.priority == "Alta" }.thenByDescending { it.updatedAt })
+    val pending = tasks.count { it.status == "Pendiente" }
+    val inProgress = tasks.count { it.status == "En progreso" }
+    val completed = tasks.count { it.status == "Completada" }
+    val overdue = tasks.count { it.status != "Completada" && it.dueDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) && it.dueDate < today }
+    ModuleHeader("📋 Centro de tareas de producción", "Organiza el trabajo de cada proyecto desde la preparación hasta su entrega.")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Pendientes" to pending, "En progreso" to inProgress, "Completadas" to completed, "Vencidas" to overdue).forEach { (label, count) ->
+            Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp)) { Column(Modifier.padding(9.dp)) { Text(count.toString(), fontWeight = FontWeight.Bold, fontSize = 19.sp); Text(label, fontSize = 10.sp, color = Color.Gray) } }
+        }
+    }
+    Button(onClick = { openNew() }, modifier = Modifier.fillMaxWidth()) { Text("＋ Nueva tarea") }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        listOf("Todas", "Pendiente", "En progreso", "Completada").forEach { item -> FilterChip(selected = filter == item, onClick = { filter = item }, label = { Text(item) }) }
+    }
+    if (visible.isEmpty()) {
+        Card(shape = RoundedCornerShape(16.dp)) { Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(if (tasks.isEmpty()) "Aún no hay tareas" else "No hay tareas en este filtro", fontWeight = FontWeight.Bold)
+            Text("Crea una tarea y asígnala a un proyecto para empezar a dar seguimiento.", color = Color.Gray, fontSize = 13.sp)
+        } }
+    }
+    visible.forEach { task ->
+        Card(shape = RoundedCornerShape(16.dp)) { Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(task.title, modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(task.priority, color = if (task.priority == "Alta") Color(0xFFB3261E) else Color(0xFF6750A4), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            }
+            if (task.project.isNotBlank()) Text("Proyecto: ${task.project}", fontSize = 12.sp, color = Color.Gray)
+            if (task.description.isNotBlank()) Text(task.description, fontSize = 13.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(if (task.dueDate.isBlank()) "Sin fecha límite" else "Entrega: ${task.dueDate}" + if (task.status != "Completada" && task.dueDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) && task.dueDate < today) " · Vencida" else "", fontSize = 11.sp, color = if (task.status != "Completada" && task.dueDate.isNotBlank() && task.dueDate < today) Color(0xFFB3261E) else Color.Gray)
+                Text(task.status, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = { openEdit(task) }) { Text("Editar") }
+                TextButton(onClick = { val next = if (task.status == "Pendiente") "En progreso" else if (task.status == "En progreso") "Completada" else "Pendiente"; persist(tasks.map { if (it.id == task.id) it.copy(status = next, updatedAt = System.currentTimeMillis()) else it }) }) { Text(if (task.status == "Completada") "Reabrir" else "Avanzar estado") }
+                TextButton(onClick = { persist(tasks.filterNot { it.id == task.id }) }) { Text("Eliminar", color = Color(0xFFB3261E)) }
+            }
+        } }
+    }
+    if (showEditor) AlertDialog(
+        onDismissRequest = { showEditor = false },
+        title = { Text(if (editingId == null) "Nueva tarea" else "Editar tarea") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Tarea *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = project, onValueChange = { project = it }, label = { Text("Proyecto (opcional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Detalles") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+            OutlinedTextField(value = dueDate, onValueChange = { dueDate = it }, label = { Text("Fecha límite (AAAA-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Text("Prioridad", fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("Baja", "Media", "Alta").forEach { p -> FilterChip(selected = priority == p, onClick = { priority = p }, label = { Text(p) }) } }
+            if (formError.isNotBlank()) Text(formError, color = Color(0xFFB3261E), fontSize = 12.sp)
+        } },
+        confirmButton = { Button(onClick = {
+            val cleanTitle = title.trim()
+            val cleanDate = dueDate.trim()
+            val validDate = cleanDate.isBlank() || runCatching {
+                val formatter = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).apply { isLenient = false }
+                formatter.parse(cleanDate) != null && formatter.format(formatter.parse(cleanDate)!!) == cleanDate
+            }.getOrDefault(false)
+            if (cleanTitle.isBlank()) formError = "Escribe el nombre de la tarea."
+            else if (!validDate) formError = "Usa una fecha válida con formato AAAA-MM-DD."
+            else {
+                val now = System.currentTimeMillis()
+                val previous = tasks.firstOrNull { it.id == editingId }
+                val task = Task(editingId ?: java.util.UUID.randomUUID().toString(), cleanTitle, project.trim(), description.trim(), cleanDate, priority, previous?.status ?: "Pendiente", previous?.createdAt ?: now, now)
+                persist(if (previous == null) tasks + task else tasks.map { if (it.id == task.id) task else it })
+                showEditor = false
+            }
+        }) { Text("Guardar tarea") } },
+        dismissButton = { TextButton(onClick = { showEditor = false }) { Text("Cancelar") } }
+    )
+    Text("Las tareas se guardan localmente en el dispositivo. Las fechas y estados son de seguimiento manual; no generan avisos automáticos ni publican contenido.", color = Color.Gray, fontSize = 11.sp)
 }
 @Composable
 private fun BackupCenterScreen(context: Context) {
