@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Equipo", "Logística", "Control", "Calidad", "Entregas", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Equipo", "Logística", "Control", "Calidad", "Entregas", "Biblioteca", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -392,6 +392,7 @@ fun VideoCreatorApp() {
                         "Control" -> ProductionControlDashboardScreen(context) { selectedSection = it }
                         "Calidad" -> ProductionQualityReviewScreen(context)
                         "Entregas" -> ProductionDeliveryCenterScreen(context)
+                        "Biblioteca" -> ProductionAssetLibraryScreen(context)
                         "Radar" -> RadarScreen()
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
@@ -5851,4 +5852,140 @@ private fun ProductionDeliveryCenterScreen(context: Context) {
         )
     }
     Text("Seguimiento manual: no sube archivos, no publica automáticamente ni verifica requisitos o aceptación de las plataformas. El enlace es una referencia informativa.", color = Color(0xFF8A4B00), fontSize = 11.sp)
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProductionAssetLibraryScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val storageKey = "production_media_assets_v1"
+    val types = listOf("Vídeo", "Imagen", "Audio", "Música", "Logotipo", "Miniatura", "Documento", "Proyecto editable", "Otro")
+    val statuses = listOf("Disponible", "En uso", "Por revisar", "Archivado")
+    val records = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString(storageKey, "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var showEditor by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var typeFilter by remember { mutableStateOf("Todos") }
+    var title by remember { mutableStateOf("") }
+    var project by remember { mutableStateOf("") }
+    var assetType by remember { mutableStateOf(types.first()) }
+    var format by remember { mutableStateOf("") }
+    var location by remember { mutableStateOf("") }
+    var rights by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf(statuses.first()) }
+    var notes by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    fun persist() {
+        val array = JSONArray()
+        records.forEach { array.put(it) }
+        prefs.edit().putString(storageKey, array.toString()).apply()
+    }
+    fun clearForm() {
+        editingId = null; title = ""; project = ""; assetType = types.first()
+        format = ""; location = ""; rights = ""; status = statuses.first(); notes = ""
+    }
+    val filtered = records.filter { item ->
+        (typeFilter == "Todos" || item.optString("type") == typeFilter) &&
+            (query.isBlank() || listOf("title", "project", "format", "location", "rights", "notes")
+                .any { item.optString(it).contains(query.trim(), ignoreCase = true) })
+    }.sortedByDescending { it.optLong("updatedAt") }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Biblioteca multimedia", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink)
+        Text("Inventario local de recursos reutilizables para películas, series, episodios y contenido social.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Card(modifier = Modifier.weight(1f)) { Column(Modifier.padding(12.dp)) { Text("Recursos"); Text(records.size.toString(), fontSize = 22.sp, fontWeight = FontWeight.Bold) } }
+            Card(modifier = Modifier.weight(1f)) { Column(Modifier.padding(12.dp)) { Text("Disponibles"); Text(records.count { it.optString("status") == "Disponible" }.toString(), fontSize = 22.sp, fontWeight = FontWeight.Bold) } }
+            Card(modifier = Modifier.weight(1f)) { Column(Modifier.padding(12.dp)) { Text("Por revisar"); Text(records.count { it.optString("status") == "Por revisar" }.toString(), fontSize = 22.sp, fontWeight = FontWeight.Bold) } }
+        }
+        Button(onClick = { clearForm(); showEditor = true }, modifier = Modifier.fillMaxWidth()) { Text("Agregar recurso") }
+        OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Buscar por nombre, proyecto, formato o ubicación") }, singleLine = true)
+        var filterExpanded by remember { mutableStateOf(false) }
+        ExposedDropdownMenuBox(expanded = filterExpanded, onExpandedChange = { filterExpanded = !filterExpanded }) {
+            OutlinedTextField(typeFilter, {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(), label = { Text("Tipo de recurso") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(filterExpanded) })
+            ExposedDropdownMenu(expanded = filterExpanded, onDismissRequest = { filterExpanded = false }) {
+                (listOf("Todos") + types).forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { typeFilter = option; filterExpanded = false }) }
+            }
+        }
+        if (filtered.isEmpty()) Text("No hay recursos que coincidan. Agrega el primero o cambia el filtro.", color = Color.Gray)
+        filtered.forEach { item ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(item.optString("title", "Recurso sin nombre"), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("${item.optString("type")} · ${item.optString("format").ifBlank { "Formato no indicado" }}", color = Purple, fontSize = 12.sp)
+                    Text("Proyecto: ${item.optString("project").ifBlank { "General" }}", fontSize = 12.sp)
+                    if (item.optString("location").isNotBlank()) Text("Ubicación / referencia: ${item.optString("location")}", fontSize = 12.sp)
+                    if (item.optString("rights").isNotBlank()) Text("Derechos / licencia: ${item.optString("rights")}", fontSize = 12.sp)
+                    Text("Estado: ${item.optString("status")}", fontSize = 12.sp)
+                    if (item.optString("notes").isNotBlank()) Text(item.optString("notes"), fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            editingId = item.optString("id"); title = item.optString("title")
+                            project = item.optString("project"); assetType = item.optString("type").ifBlank { types.first() }
+                            format = item.optString("format"); location = item.optString("location")
+                            rights = item.optString("rights"); status = item.optString("status").ifBlank { statuses.first() }
+                            notes = item.optString("notes"); showEditor = true
+                        }) { Text("Editar") }
+                        TextButton(onClick = { records.remove(item); persist(); message = "Recurso eliminado del inventario local." }) { Text("Eliminar", color = Color(0xFFB3261E)) }
+                    }
+                }
+            }
+        }
+        if (message.isNotBlank()) Text(message, color = Purple)
+        Text("La biblioteca registra metadatos y referencias. No carga, sincroniza, reproduce ni verifica archivos o licencias automáticamente.", color = Color(0xFF8A4B00), fontSize = 11.sp)
+    }
+    if (showEditor) {
+        AlertDialog(
+            onDismissRequest = { showEditor = false; clearForm() },
+            title = { Text(if (editingId == null) "Nuevo recurso" else "Editar recurso") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(title, { title = it }, label = { Text("Nombre del recurso *") }, singleLine = true)
+                    OutlinedTextField(project, { project = it }, label = { Text("Proyecto") }, singleLine = true)
+                    var typeExpanded by remember { mutableStateOf(false) }
+                    ExposedDropdownMenuBox(expanded = typeExpanded, onExpandedChange = { typeExpanded = !typeExpanded }) {
+                        OutlinedTextField(assetType, {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(), label = { Text("Tipo") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(typeExpanded) })
+                        ExposedDropdownMenu(expanded = typeExpanded, onDismissRequest = { typeExpanded = false }) {
+                            types.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { assetType = option; typeExpanded = false }) }
+                        }
+                    }
+                    OutlinedTextField(format, { format = it }, label = { Text("Formato / resolución / duración") })
+                    OutlinedTextField(location, { location = it }, label = { Text("Ruta o enlace de referencia") })
+                    OutlinedTextField(rights, { rights = it }, label = { Text("Derechos / licencia / autoría") })
+                    var statusExpanded by remember { mutableStateOf(false) }
+                    ExposedDropdownMenuBox(expanded = statusExpanded, onExpandedChange = { statusExpanded = !statusExpanded }) {
+                        OutlinedTextField(status, {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(), label = { Text("Estado") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(statusExpanded) })
+                        ExposedDropdownMenu(expanded = statusExpanded, onDismissRequest = { statusExpanded = false }) {
+                            statuses.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { status = option; statusExpanded = false }) }
+                        }
+                    }
+                    OutlinedTextField(notes, { notes = it }, label = { Text("Notas") }, minLines = 3)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (title.isBlank()) message = "Escribe el nombre del recurso."
+                    else {
+                        val id = editingId ?: java.util.UUID.randomUUID().toString()
+                        val record = JSONObject().put("id", id).put("title", title.trim())
+                            .put("project", project.trim()).put("type", assetType).put("format", format.trim())
+                            .put("location", location.trim()).put("rights", rights.trim()).put("status", status)
+                            .put("notes", notes.trim()).put("updatedAt", System.currentTimeMillis())
+                        val index = records.indexOfFirst { it.optString("id") == id }
+                        if (index >= 0) records[index] = record else records.add(record)
+                        persist(); message = if (editingId == null) "Recurso agregado." else "Recurso actualizado."
+                        showEditor = false; clearForm()
+                    }
+                }) { Text("Guardar") }
+            },
+            dismissButton = { TextButton(onClick = { showEditor = false; clearForm() }) { Text("Cancelar") } }
+        )
+    }
 }
