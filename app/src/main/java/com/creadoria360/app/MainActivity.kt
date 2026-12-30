@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -385,6 +385,7 @@ fun VideoCreatorApp() {
                         "Equipo IA" -> AiTeamScreen(context)
                         "Kit de medios" -> CreatorMediaKitScreen(context)
                         "Patrocinios" -> SponsorshipCampaignsScreen(context)
+                        "Negociación" -> BrandNegotiationAssistantScreen(context)
                         "Ajustes" -> SettingsScreen(context, savedProjects)
                     }
                 }
@@ -2922,6 +2923,106 @@ private fun CreatorMediaKitScreen(context: Context) {
     }
 }
 
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BrandNegotiationAssistantScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val opportunities = remember {
+        runCatching {
+            val saved = JSONArray(prefs.getString("commercial_opportunities_v1", "[]") ?: "[]")
+            buildList { for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) } }
+        }.getOrDefault(emptyList())
+    }
+    val creatorName = prefs.getString("media_kit_creator_name", "") ?: ""
+    val creatorBio = prefs.getString("media_kit_bio", "") ?: ""
+    val creatorNiche = prefs.getString("media_kit_niche", "") ?: ""
+    val creatorPlatforms = prefs.getString("media_kit_platforms", "") ?: ""
+    val creatorAudience = prefs.getString("media_kit_audience", "") ?: ""
+    var brand by remember { mutableStateOf("") }
+    var contact by remember { mutableStateOf("") }
+    var project by remember { mutableStateOf("") }
+    var offeredAmount by remember { mutableStateOf("") }
+    var targetAmount by remember { mutableStateOf("") }
+    var deliverables by remember { mutableStateOf(prefs.getString("media_kit_formats", "1 video corto + 2 historias") ?: "1 video corto + 2 historias") }
+    var contextNotes by remember { mutableStateOf("") }
+    var validity by remember { mutableStateOf("7 días") }
+    var kind by remember { mutableStateOf("Responder a una propuesta") }
+    var draft by remember { mutableStateOf("") }
+    var opportunityMenu by remember { mutableStateOf(false) }
+    var kindMenu by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Completa los datos y genera un borrador para revisar.") }
+    val kinds = listOf("Responder a una propuesta", "Presentar contraoferta", "Proponer paquete de colaboración", "Dar seguimiento", "Aceptar y confirmar", "Rechazar cordialmente")
+    fun money(value: String): String = if (value.isBlank()) "[monto por definir]" else "$" + value.trim() + " MXN"
+    fun generateDraft(): String {
+        val name = if (contact.isBlank()) "equipo de " + brand.ifBlank { "la marca" } else contact.trim()
+        val brandName = brand.ifBlank { "[Nombre de la marca]" }
+        val projectName = project.ifBlank { "[proyecto o campaña]" }
+        val deliverableText = deliverables.ifBlank { "[entregables por acordar]" }
+        val creator = creatorName.ifBlank { "[nombre del creador]" }
+        val profile = listOf(creatorBio, creatorNiche, creatorPlatforms, creatorAudience).filter { it.isNotBlank() }.joinToString(" · ")
+        val details = if (contextNotes.isBlank()) "" else "\n\nContexto: " + contextNotes.trim()
+        return when (kind) {
+            "Responder a una propuesta" -> "Hola " + name + ", muchas gracias por considerar a " + creator + " para colaborar con " + brandName + ". Me interesa conocer más sobre " + projectName + " y revisar cómo podemos lograr los objetivos de la campaña.\n\nLa propuesta que recibí es de " + money(offeredAmount) + ". ¿Podrían compartirme el alcance, calendario, derechos de uso y entregables esperados para confirmar una propuesta adecuada?" + details + "\n\nQuedo atento/a.\n" + creator
+            "Presentar contraoferta" -> "Hola " + name + ", gracias por la propuesta de colaboración con " + brandName + ". Me entusiasma la posibilidad de trabajar juntos en " + projectName + ".\n\nPara los entregables de " + deliverableText + ", mi propuesta sería de " + money(targetAmount.ifBlank { offeredAmount }) + ". Los derechos de uso ampliados o exclusividad se pueden cotizar por separado.\n\nLa propuesta tiene una vigencia de " + validity + "." + details + "\n\nSaludos,\n" + creator
+            "Proponer paquete de colaboración" -> "Hola " + name + ", me gustaría proponer a " + brandName + " una colaboración para " + projectName + ".\n\nEntregables: " + deliverableText + ".\nInversión propuesta: " + money(targetAmount) + ".\nVigencia: " + validity + ".\n\nSobre el creador: " + creator + ". " + profile + "\n\nLos derechos de uso, exclusividad y pauta se definirían expresamente en el acuerdo." + details
+            "Dar seguimiento" -> "Hola " + name + ", espero que estén muy bien. Quería dar seguimiento a la propuesta de colaboración entre " + creator + " y " + brandName + " para " + projectName + ".\n\n¿Tuvieron oportunidad de revisarla? Estoy disponible para resolver dudas o ajustar entregables, calendario e inversión.\n\nMuchas gracias y quedo atento/a."
+            "Aceptar y confirmar" -> "Hola " + name + ", muchas gracias. Confirmo mi interés y aceptación de la colaboración con " + brandName + " para " + projectName + ", considerando estos entregables: " + deliverableText + ".\n\nImporte acordado: " + money(offeredAmount.ifBlank { targetAmount }) + ". Antes de iniciar, propongo dejar por escrito fechas, revisiones, forma y fecha de pago, derechos de uso y exclusividad, si aplica." + details + "\n\nQuedo atento/a para confirmar el acuerdo final.\n" + creator
+            else -> "Hola " + name + ", muchas gracias por pensar en " + creator + " para colaborar con " + brandName + ". Después de revisar la propuesta de " + projectName + ", por ahora no podré aceptarla.\n\nAprecio mucho el contacto y me gustaría mantener abierta la posibilidad de colaborar en otra ocasión si encontramos un alcance y condiciones que encajen mejor.\n\nLes deseo mucho éxito con la campaña."
+        }
+    }
+    ModuleHeader("🤝 Asistente de negociación con marcas", "Prepara respuestas, contraofertas y seguimientos a partir de tu CRM y tu kit de medios. Los textos son borradores editables; tú decides cuándo enviarlos.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Cargar oportunidad del CRM", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            ExposedDropdownMenuBox(expanded = opportunityMenu, onExpandedChange = { opportunityMenu = !opportunityMenu }) {
+                OutlinedTextField(if (opportunities.isEmpty()) "No hay oportunidades guardadas" else "Seleccionar oportunidad (" + opportunities.size + ")", onValueChange = {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(), trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(opportunityMenu) }, shape = RoundedCornerShape(12.dp))
+                ExposedDropdownMenu(expanded = opportunityMenu, onDismissRequest = { opportunityMenu = false }) {
+                    opportunities.forEach { item ->
+                        DropdownMenuItem(text = { Text(item.optString("brand", "Marca") + " · " + item.optString("project", "Proyecto")) }, onClick = {
+                            brand = item.optString("brand"); contact = item.optString("contact"); project = item.optString("project")
+                            offeredAmount = item.optString("amount"); contextNotes = item.optString("notes")
+                            opportunityMenu = false; draft = ""; status = "Oportunidad cargada. Ajusta los datos y genera el mensaje."
+                        })
+                    }
+                }
+            }
+            Text("Perfil disponible: " + creatorName.ifBlank { "sin nombre configurado" } + " · " + creatorNiche.ifBlank { "nicho pendiente" }, fontSize = 12.sp, color = Purple)
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Datos de la negociación", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            OutlinedTextField(brand, { brand = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Marca") }, singleLine = true)
+            OutlinedTextField(contact, { contact = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Nombre o equipo de contacto") }, singleLine = true)
+            OutlinedTextField(project, { project = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Proyecto o campaña") }, singleLine = true)
+            OutlinedTextField(offeredAmount, { offeredAmount = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Oferta recibida (MXN)") }, singleLine = true)
+            OutlinedTextField(targetAmount, { targetAmount = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Tu propuesta / contraoferta (MXN)") }, singleLine = true)
+            OutlinedTextField(deliverables, { deliverables = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Entregables") }, minLines = 2)
+            OutlinedTextField(validity, { validity = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Vigencia de la propuesta") }, singleLine = true)
+            OutlinedTextField(contextNotes, { contextNotes = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Contexto y condiciones importantes") }, minLines = 3)
+            ExposedDropdownMenuBox(expanded = kindMenu, onExpandedChange = { kindMenu = !kindMenu }) {
+                OutlinedTextField(kind, onValueChange = {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(), label = { Text("Tipo de mensaje") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(kindMenu) })
+                ExposedDropdownMenu(expanded = kindMenu, onDismissRequest = { kindMenu = false }) { kinds.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { kind = option; kindMenu = false; draft = "" }) } }
+            }
+            Button(onClick = { draft = generateDraft(); status = "Borrador generado. Revísalo y edítalo antes de compartirlo." }, modifier = Modifier.fillMaxWidth()) { Text("Generar borrador") }
+        }
+    }
+    if (draft.isNotBlank()) {
+        Card(shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Borrador editable", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                OutlinedTextField(draft, { draft = it }, modifier = Modifier.fillMaxWidth(), minLines = 8)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager; clipboard.setPrimaryClip(ClipData.newPlainText("Negociación con marca", draft)); status = "Borrador copiado. Revísalo antes de enviarlo." }, modifier = Modifier.weight(1f)) { Text("Copiar") }
+                    Button(onClick = { val share = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, draft) }; context.startActivity(Intent.createChooser(share, "Compartir borrador")) }, modifier = Modifier.weight(1f)) { Text("Compartir") }
+                }
+            }
+        }
+    }
+    Text(status, color = Purple, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+    Text("Asistente de plantillas local: no envía mensajes automáticamente ni consulta ChatGPT, Gemini o datos externos. Revisa importes, fechas, derechos de uso y condiciones antes de enviar.", fontSize = 12.sp, color = Color(0xFF8A4B00))
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
