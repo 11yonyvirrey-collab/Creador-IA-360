@@ -6394,10 +6394,10 @@ private fun ProductionReleaseLaunchScreen(context: Context) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(item.optString("title", "Sin título"), style = MaterialTheme.typography.titleMedium)
-                    Text("${item.optString("type")} · \${item.optString("project", "Sin proyecto")}", color = Color.Gray)
-                    Text("\${item.optString("releaseDate", "Fecha pendiente")} \${item.optString("releaseTime")}".trim())
-                    Text("Plataforma: \${item.optString("platform", "Sin definir")} · Territorio: \${item.optString("territory", "Sin definir")}")
-                    Text("Estado: \${item.optString("status")}")
+                    Text("${item.optString("type")} · ${item.optString("project", "Sin proyecto")}", color = Color.Gray)
+                    Text("${item.optString("releaseDate", "Fecha pendiente")} ${item.optString("releaseTime")}".trim())
+                    Text("Plataforma: ${item.optString("platform", "Sin definir")} · Territorio: ${item.optString("territory", "Sin definir")}")
+                    Text("Estado: ${item.optString("status")}")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = {
                             editingId = item.optString("id"); project = item.optString("project"); title = item.optString("title")
@@ -6562,8 +6562,8 @@ private fun ProductionPromoCampaignScreen(context: Context) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(record.optString("title", "Sin título"), style = MaterialTheme.typography.titleMedium)
-                    Text("\${record.optString("type")} · \${record.optString("project", "Sin proyecto")}", color = Color.Gray)
-                    Text("Estado: \${record.optString("status")} · Plataforma: \${record.optString("targetPlatform", "Sin definir")}")
+                    Text("${record.optString("type")} · ${record.optString("project", "Sin proyecto")}", color = Color.Gray)
+                    Text("Estado: ${record.optString("status")} · Plataforma: ${record.optString("targetPlatform", "Sin definir")}")
                     val date = record.optString("publishDate")
                     if (date.isNotBlank()) Text("Publicación prevista: $date", fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
