@@ -1517,6 +1517,63 @@ private fun PublishScreen(context: Context) {
         workTasks.forEach { saved.put(it) }
         prefs.edit().putString("publishing_work_tasks_v1", saved.toString()).apply()
     }
+
+    val independentProductions = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString("cine_productions_library_v1", "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("Centro de control de producciones", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Vista conjunta de producciones audiovisuales, episodios y piezas para redes. Cada producción guardada conserva su propia ficha.", fontSize = 12.sp, color = Color.Gray)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(independentProductions.size.toString(), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text("Producciones guardadas", fontSize = 11.sp, color = Color.Gray)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(contentPipeline.size.toString(), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text("Piezas en el tablero", fontSize = 11.sp, color = Color.Gray)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(queue.size.toString(), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text("En cola editorial", fontSize = 11.sp, color = Color.Gray)
+                }
+            }
+            Divider()
+            Text("Películas y miniseries", fontWeight = FontWeight.SemiBold)
+            if (independentProductions.isEmpty()) {
+                Text("Todavía no hay producciones guardadas. Guarda una desde Cine IA Studio para que aparezca aquí.", fontSize = 12.sp, color = Color.Gray)
+            } else {
+                independentProductions.toList().sortedBy { it.optString("title").lowercase() }.forEach { entry ->
+                    val data = entry.optJSONObject("data") ?: JSONObject()
+                    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(entry.optString("title", "Producción sin título"), fontWeight = FontWeight.SemiBold)
+                        Text(listOf(data.optString("formatType"), data.optString("genre"), data.optString("episodes")).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Ficha guardada" }, fontSize = 11.sp, color = Color.Gray)
+                    }
+                }
+            }
+            Divider()
+            Text("Episodios y contenido para redes", fontWeight = FontWeight.SemiBold)
+            if (contentPipeline.isEmpty()) {
+                Text("No hay piezas planificadas todavía.", fontSize = 12.sp, color = Color.Gray)
+            } else {
+                contentPipeline.toList().groupBy { it.optString("project").ifBlank { "Sin proyecto asignado" } }.toSortedMap().forEach { (projectName, pieces) ->
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(projectName, fontWeight = FontWeight.SemiBold)
+                        pieces.forEach { piece ->
+                            Text("• ${piece.optString("title")} — ${piece.optString("type")} · ${piece.optString("platform")} · ${piece.optString("stage")}", fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+            Text("Este panel es de consulta: no fusiona, renombra ni modifica las fichas originales. Los estados se actualizan en sus respectivos módulos.", fontSize = 11.sp, color = Color.Gray)
+        }
+    }
     Card(shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text("🧭 Planificador inteligente de producción", fontWeight = FontWeight.Bold, fontSize = 18.sp)
