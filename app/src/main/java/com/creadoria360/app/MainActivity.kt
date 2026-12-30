@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Equipo", "Logística", "Control", "Calidad", "Entregas", "Biblioteca", "Doblaje", "Subtítulos", "Promoción", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Equipo", "Logística", "Control", "Calidad", "Entregas", "Biblioteca", "Doblaje", "Subtítulos", "Promoción", "Estrenos", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -396,6 +396,7 @@ fun VideoCreatorApp() {
                         "Doblaje" -> ProductionDubbingStudioScreen(context)
                         "Subtítulos" -> ProductionSubtitleLocalizationScreen(context)
                         "Promoción" -> ProductionPromoCampaignScreen(context)
+                        "Estrenos" -> ProductionReleaseLaunchScreen(context)
                         "Radar" -> RadarScreen()
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
@@ -6141,6 +6142,161 @@ private fun ProductionDubbingStudioScreen(context: Context) {
             dismissButton = { TextButton(onClick = { showEditor = false; clearForm() }) { Text("Cancelar") } }
         )
     }
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProductionReleaseLaunchScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val storageKey = "production_release_launches_v1"
+    val types = listOf("Estreno digital", "Estreno en cine", "Festival", "Premiere", "Lanzamiento en redes", "Entrega a plataforma", "Otro")
+    val statuses = listOf("Planeado", "En preparación", "Confirmado", "En lanzamiento", "Publicado", "Finalizado", "Pospuesto", "Cancelado")
+    val records = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString(storageKey, "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var showEditor by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var statusFilter by remember { mutableStateOf("Todos") }
+    var project by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf(types.first()) }
+    var platform by remember { mutableStateOf("") }
+    var territory by remember { mutableStateOf("") }
+    var releaseDate by remember { mutableStateOf("") }
+    var releaseTime by remember { mutableStateOf("") }
+    var owner by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf(statuses.first()) }
+    var link by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    fun persist() {
+        val array = JSONArray()
+        records.forEach { array.put(it) }
+        prefs.edit().putString(storageKey, array.toString()).apply()
+    }
+    fun clearForm() {
+        editingId = null; project = ""; title = ""; type = types.first(); platform = ""
+        territory = ""; releaseDate = ""; releaseTime = ""; owner = ""; status = statuses.first()
+        link = ""; notes = ""
+    }
+    val visible = records.filter { item ->
+        val haystack = listOf("project", "title", "type", "platform", "territory", "owner")
+            .joinToString(" ") { item.optString(it) }
+        (statusFilter == "Todos" || item.optString("status") == statusFilter) &&
+            (query.isBlank() || haystack.contains(query, ignoreCase = true))
+    }.sortedWith(compareBy<JSONObject> { it.optString("releaseDate", "9999-99-99") }.thenBy { it.optString("releaseTime") })
+    val upcoming = records.count { it.optString("status") in listOf("Planeado", "En preparación", "Confirmado") }
+    val confirmed = records.count { it.optString("status") == "Confirmado" }
+    val completed = records.count { it.optString("status") in listOf("Publicado", "Finalizado") }
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Centro de estrenos y lanzamientos", style = MaterialTheme.typography.headlineSmall)
+        Text("Planifica premieres, festivales, estrenos digitales y entregas por plataforma.", color = Color.Gray)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Eventos" to records.size, "Por preparar" to upcoming, "Confirmados" to confirmed, "Concluidos" to completed).forEach { (label, count) ->
+                Card(Modifier.weight(1f)) {
+                    Column(Modifier.padding(8.dp)) {
+                        Text(count.toString(), style = MaterialTheme.typography.titleLarge)
+                        Text(label, fontSize = 10.sp, color = Color.Gray)
+                    }
+                }
+            }
+        }
+        Button(onClick = { clearForm(); showEditor = true }, modifier = Modifier.fillMaxWidth()) { Text("＋ Programar estreno o lanzamiento") }
+        OutlinedTextField(query, { query = it }, label = { Text("Buscar proyecto, evento, plataforma o territorio") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        var filterExpanded by remember { mutableStateOf(false) }
+        Box {
+            OutlinedButton(onClick = { filterExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text("Estado: $statusFilter") }
+            DropdownMenu(expanded = filterExpanded, onDismissRequest = { filterExpanded = false }) {
+                (listOf("Todos") + statuses).forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { statusFilter = option; filterExpanded = false }) }
+            }
+        }
+        if (visible.isEmpty()) Text(if (records.isEmpty()) "Todavía no hay estrenos registrados." else "No hay eventos con esos filtros.", color = Color.Gray)
+        else visible.forEach { item ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(item.optString("title", "Sin título"), style = MaterialTheme.typography.titleMedium)
+                    Text("\${item.optString("type")} · \${item.optString("project", "Sin proyecto")}", color = Color.Gray)
+                    Text("\${item.optString("releaseDate", "Fecha pendiente")} \${item.optString("releaseTime")}".trim())
+                    Text("Plataforma: \${item.optString("platform", "Sin definir")} · Territorio: \${item.optString("territory", "Sin definir")}")
+                    Text("Estado: \${item.optString("status")}")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            editingId = item.optString("id"); project = item.optString("project"); title = item.optString("title")
+                            type = item.optString("type", types.first()); platform = item.optString("platform")
+                            territory = item.optString("territory"); releaseDate = item.optString("releaseDate")
+                            releaseTime = item.optString("releaseTime"); owner = item.optString("owner")
+                            status = item.optString("status", statuses.first()); link = item.optString("link")
+                            notes = item.optString("notes"); showEditor = true
+                        }) { Text("Editar") }
+                        TextButton(onClick = { records.remove(item); persist(); message = "Evento eliminado." }) {
+                            Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+        }
+        if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.primary)
+    }
+    if (showEditor) AlertDialog(
+        onDismissRequest = { showEditor = false; clearForm() },
+        title = { Text(if (editingId == null) "Nuevo estreno o lanzamiento" else "Editar evento") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(project, { project = it }, label = { Text("Proyecto / producción") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(title, { title = it }, label = { Text("Nombre del evento *") }, modifier = Modifier.fillMaxWidth())
+                var typeExpanded by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(onClick = { typeExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text("Tipo: $type") }
+                    DropdownMenu(expanded = typeExpanded, onDismissRequest = { typeExpanded = false }) {
+                        types.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { type = option; typeExpanded = false }) }
+                    }
+                }
+                OutlinedTextField(platform, { platform = it }, label = { Text("Plataforma / sala / festival") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(territory, { territory = it }, label = { Text("País o territorio") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(releaseDate, { releaseDate = it }, label = { Text("Fecha (AAAA-MM-DD)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(releaseTime, { releaseTime = it }, label = { Text("Hora local (HH:MM)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(owner, { owner = it }, label = { Text("Responsable") }, modifier = Modifier.fillMaxWidth())
+                var statusExpanded by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(onClick = { statusExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text("Estado: $status") }
+                    DropdownMenu(expanded = statusExpanded, onDismissRequest = { statusExpanded = false }) {
+                        statuses.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { status = option; statusExpanded = false }) }
+                    }
+                }
+                OutlinedTextField(link, { link = it }, label = { Text("Enlace de evento o publicación") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(notes, { notes = it }, label = { Text("Notas / requisitos") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val validDate = if (releaseDate.isBlank()) true else runCatching { java.time.LocalDate.parse(releaseDate.trim()); true }.getOrDefault(false)
+                val validTime = releaseTime.isBlank() || releaseTime.trim().matches(Regex("^([01]\\d|2[0-3]):[0-5]\\d$"))
+                if (title.isBlank()) message = "Escribe el nombre del evento."
+                else if (!validDate) message = "La fecha debe ser válida y usar AAAA-MM-DD."
+                else if (!validTime) message = "La hora debe usar el formato HH:MM."
+                else {
+                    val id = editingId ?: java.util.UUID.randomUUID().toString()
+                    val record = JSONObject().put("id", id).put("project", project.trim()).put("title", title.trim())
+                        .put("type", type).put("platform", platform.trim()).put("territory", territory.trim())
+                        .put("releaseDate", releaseDate.trim()).put("releaseTime", releaseTime.trim())
+                        .put("owner", owner.trim()).put("status", status).put("link", link.trim())
+                        .put("notes", notes.trim()).put("updatedAt", System.currentTimeMillis())
+                    val index = records.indexOfFirst { it.optString("id") == id }
+                    if (index >= 0) records[index] = record else records.add(record)
+                    persist(); message = if (editingId == null) "Estreno programado." else "Evento actualizado."
+                    showEditor = false; clearForm()
+                }
+            }) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = { showEditor = false; clearForm() }) { Text("Cancelar") } }
+    )
 }
 
 
