@@ -1526,6 +1526,10 @@ private fun PublishScreen(context: Context) {
             }
         }
     }
+    var workTaskProject by remember { mutableStateOf("General / sin asignar") }
+    val workTaskProjectOptions = remember(independentProductions.size) {
+        (listOf("General / sin asignar") + independentProductions.map { it.optString("title").trim() }.filter { it.isNotBlank() }).distinct()
+    }
     Card(shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text("Centro de control de producciones", fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -1566,6 +1570,14 @@ private fun PublishScreen(context: Context) {
                             val completedCount = stageKeys.count { stageProgress.optBoolean(it, false) }
                             Text("Etapas completadas: $completedCount de ${stageKeys.size}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text("Materiales guardados: ${data.optJSONObject("artifacts")?.length() ?: 0}", fontSize = 12.sp)
+                            val productionTasks = workTasks.filter { it.optString("project").equals(entry.optString("title"), ignoreCase = true) }
+                            val productionDone = productionTasks.count { it.optString("status") == "Terminada" }
+                            val productionBlocked = productionTasks.count { it.optString("status") == "Bloqueada" }
+                            Text("Tareas vinculadas: ${productionTasks.size} · $productionDone terminadas · $productionBlocked bloqueadas", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            productionTasks.forEach { linkedTask ->
+                                Text("• ${linkedTask.optString("title")} — ${linkedTask.optString("status")} · ${linkedTask.optString("priority", "Normal")}", fontSize = 11.sp)
+                                if (linkedTask.optString("blocker").isNotBlank()) Text("  Bloqueo: ${linkedTask.optString("blocker")}", fontSize = 11.sp, color = Color(0xFF8A4B00))
+                            }
                             listOf(
                                 "Sinopsis" to "premise",
                                 "Personajes" to "characters",
@@ -1705,6 +1717,20 @@ private fun PublishScreen(context: Context) {
             OutlinedTextField(workTaskTitle, { workTaskTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Tarea concreta") }, singleLine = true)
             OutlinedTextField(workTaskDeliverable, { workTaskDeliverable = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Entregable o criterio de terminado") }, minLines = 2)
             OutlinedTextField(workTaskBlocker, { workTaskBlocker = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Bloqueo o dependencia (opcional)") }, minLines = 2)
+            var newProjectMenu by remember { mutableStateOf(false) }
+            Box(Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { newProjectMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Producción vinculada: $workTaskProject", maxLines = 1)
+                }
+                DropdownMenu(expanded = newProjectMenu, onDismissRequest = { newProjectMenu = false }) {
+                    workTaskProjectOptions.forEach { projectName ->
+                        DropdownMenuItem(text = { Text(projectName) }, onClick = {
+                            workTaskProject = projectName
+                            newProjectMenu = false
+                        })
+                    }
+                }
+            }
             var newPriorityMenu by remember { mutableStateOf(false) }
             Box(Modifier.fillMaxWidth()) {
                 OutlinedButton(onClick = { newPriorityMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Prioridad de la tarea: $workTaskPriority") }
@@ -1723,11 +1749,13 @@ private fun PublishScreen(context: Context) {
                         put("title", workTaskTitle.trim())
                         put("deliverable", workTaskDeliverable.trim())
                         put("blocker", workTaskBlocker.trim())
+                        put("project", workTaskProject)
                         put("priority", workTaskPriority)
                         put("status", if (workTaskBlocker.isBlank()) "Pendiente" else "Bloqueada")
                     })
                     persistWorkTasks()
                     workTaskTitle = ""; workTaskDeliverable = ""; workTaskBlocker = ""
+                    workTaskProject = "General / sin asignar"
                     status = "Tarea operativa guardada."
                 }
             }, modifier = Modifier.fillMaxWidth()) { Text("Añadir tarea operativa") }
@@ -1737,6 +1765,7 @@ private fun PublishScreen(context: Context) {
                 Card(colors = CardDefaults.cardColors(containerColor = SurfaceBg), shape = RoundedCornerShape(10.dp)) {
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(taskItem.optString("title"), fontWeight = FontWeight.SemiBold)
+                        Text("Producción: ${taskItem.optString("project").ifBlank { "General / sin asignar" }}", fontSize = 11.sp, color = Color.Gray)
                         Text("Prioridad: ${taskItem.optString("priority", "Normal")}", fontSize = 11.sp, color = if (taskItem.optString("priority") == "Alta") Color(0xFF9C3B20) else Color.Gray)
                         if (taskItem.optString("deliverable").isNotBlank()) Text("Entregable: ${taskItem.optString("deliverable")}", fontSize = 12.sp)
                         if (taskItem.optString("blocker").isNotBlank()) Text("Bloqueo: ${taskItem.optString("blocker")}", fontSize = 12.sp, color = Color(0xFF8A4B00))
@@ -1909,7 +1938,7 @@ private fun AiTeamScreen(context: Context) {
                                 val tasksData = runCatching { JSONArray(prefs.getString("publishing_work_tasks_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
                                 for (i in 0 until minOf(tasksData.length(), 100)) {
                                     val item = tasksData.optJSONObject(i) ?: continue
-                                    append("- ").append(item.optString("title")).append(" | estado: ").append(item.optString("status")).append(" | prioridad: ").append(item.optString("priority")).append(" | entregable: ").append(item.optString("deliverable")).append(" | bloqueo: ").append(item.optString("blocker")).append("\n")
+                                    append("- ").append(item.optString("title")).append(" | producción: ").append(item.optString("project").ifBlank { "General / sin asignar" }).append(" | estado: ").append(item.optString("status")).append(" | prioridad: ").append(item.optString("priority")).append(" | entregable: ").append(item.optString("deliverable")).append(" | bloqueo: ").append(item.optString("blocker")).append("\n")
                                 }
                             }
                             if (task == AiTask.PERFORMANCE_ANALYSIS || task == AiTask.CONTENT_RECOMMENDATIONS) {
