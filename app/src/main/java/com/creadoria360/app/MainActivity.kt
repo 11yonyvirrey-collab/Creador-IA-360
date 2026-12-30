@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -390,6 +390,7 @@ fun VideoCreatorApp() {
                         "Cobros" -> BrandBillingScreen(context)
                         "Finanzas" -> FinancialAnalysisScreen(context)
                         "Rentabilidad" -> ProjectProfitabilityScreen(context)
+                        "Presupuestos" -> ProjectBudgetPlanningScreen(context)
                         "Ajustes" -> SettingsScreen(context, savedProjects)
                     }
                 }
@@ -3155,6 +3156,123 @@ private fun BrandAgreementsScreen(context: Context) {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProjectBudgetPlanningScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val budgets = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString("project_budgets_v1", "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    val expenses = remember {
+        runCatching {
+            val saved = JSONArray(prefs.getString("financial_expenses_v1", "[]") ?: "[]")
+            buildList { for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) } }
+        }.getOrDefault(emptyList())
+    }
+    fun key(value: String) = value.trim().lowercase(java.util.Locale.ROOT)
+    fun money(value: Double) = String.format(java.util.Locale("es", "MX"), "$%,.2f MXN", value)
+    fun persist() {
+        val saved = JSONArray(); budgets.forEach { saved.put(it) }
+        prefs.edit().putString("project_budgets_v1", saved.toString()).apply()
+    }
+    var project by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("") }
+    var startDate by remember { mutableStateOf("") }
+    var endDate by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf("") }
+    val spentByProject = expenses.groupBy { key(it.optString("project")) }.mapValues { entry ->
+        entry.value.sumOf { it.optDouble("amount", 0.0).coerceAtLeast(0.0) }
+    }
+    data class BudgetView(val record: JSONObject, val spent: Double) {
+        val limit: Double get() = record.optDouble("amount", 0.0).coerceAtLeast(0.0)
+        val remaining: Double get() = limit - spent
+        val percent: Double get() = if (limit > 0.0) spent / limit * 100.0 else 0.0
+    }
+    val views = budgets.map { item -> BudgetView(item, spentByProject[key(item.optString("project"))] ?: 0.0) }
+        .sortedByDescending { it.percent }
+    val totalBudget = views.sumOf { it.limit }
+    val totalSpent = views.sumOf { it.spent }
+    val overCount = views.count { it.remaining < -0.005 }
+    ModuleHeader("📊 Presupuestos y planificación", "Define un límite por producción y controla los gastos registrados antes de que se salga de presupuesto.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Resumen de presupuestos", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Presupuesto total"); Text(money(totalBudget), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Gastos registrados"); Text(money(totalSpent), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Saldo conjunto"); Text(money(totalBudget - totalSpent), fontWeight = FontWeight.Bold, color = if (totalBudget >= totalSpent) Color(0xFF237547) else Color(0xFFB3261E)) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Proyectos excedidos"); Text(overCount.toString(), fontWeight = FontWeight.Bold, color = if (overCount == 0) Color(0xFF237547) else Color(0xFFB3261E)) }
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text(if (editingId == null) "Crear presupuesto" else "Editar presupuesto", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            OutlinedTextField(value = project, onValueChange = { project = it; message = "" }, label = { Text("Nombre del proyecto") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(value = amount, onValueChange = { amount = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, label = { Text("Presupuesto máximo (MXN)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(value = startDate, onValueChange = { startDate = it }, label = { Text("Fecha inicial (AAAA-MM-DD, opcional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(value = endDate, onValueChange = { endDate = it }, label = { Text("Fecha final (AAAA-MM-DD, opcional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notas (opcional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+            if (message.isNotBlank()) Text(message, color = Color(0xFFB3261E), fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    val normalizedAmount = amount.trim().replace(",", ".").toDoubleOrNull()
+                    val datePattern = Regex("\\d{4}-\\d{2}-\\d{2}")
+                    val datesValid = (startDate.isBlank() || datePattern.matches(startDate)) && (endDate.isBlank() || datePattern.matches(endDate))
+                    when {
+                        project.isBlank() -> message = "Escribe el nombre del proyecto."
+                        normalizedAmount == null || !normalizedAmount.isFinite() || normalizedAmount <= 0.0 -> message = "El presupuesto debe ser un número mayor que cero."
+                        !datesValid -> message = "Usa el formato de fecha AAAA-MM-DD."
+                        startDate.isNotBlank() && endDate.isNotBlank() && endDate < startDate -> message = "La fecha final no puede ser anterior a la inicial."
+                        else -> {
+                            val existing = budgets.indexOfFirst { key(it.optString("project")) == key(project) && it.optString("id") != editingId }
+                            if (existing >= 0) {
+                                message = "Ese proyecto ya tiene un presupuesto. Se actualizará el registro existente."
+                                val target = budgets[existing]
+                                target.put("amount", normalizedAmount).put("startDate", startDate.trim()).put("endDate", endDate.trim()).put("notes", notes.trim())
+                                if (editingId != null) budgets.removeAll { it.optString("id") == editingId }
+                                target.put("project", project.trim())
+                            } else {
+                                val record = budgets.firstOrNull { it.optString("id") == editingId }
+                                val target = record ?: JSONObject().put("id", java.util.UUID.randomUUID().toString()).put("createdAt", System.currentTimeMillis()).also { budgets.add(it) }
+                                target.put("project", project.trim()).put("amount", normalizedAmount).put("startDate", startDate.trim()).put("endDate", endDate.trim()).put("notes", notes.trim())
+                            }
+                            persist(); project = ""; amount = ""; startDate = ""; endDate = ""; notes = ""; editingId = null; message = ""
+                        }
+                    }
+                }) { Text(if (editingId == null) "Guardar presupuesto" else "Actualizar") }
+                if (editingId != null) TextButton(onClick = { project = ""; amount = ""; startDate = ""; endDate = ""; notes = ""; editingId = null; message = "" }) { Text("Cancelar") }
+            }
+        }
+    }
+    Text("Control por proyecto", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+    if (views.isEmpty()) Text("Todavía no hay presupuestos. Crea uno para empezar a controlar los gastos de una producción.", color = Color.Gray, fontSize = 13.sp)
+    views.forEach { view ->
+        val item = view.record
+        Card(shape = RoundedCornerShape(14.dp)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(item.optString("project"), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Límite"); Text(money(view.limit), fontWeight = FontWeight.SemiBold) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Gastado"); Text(money(view.spent), fontWeight = FontWeight.SemiBold) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(if (view.remaining >= 0.0) "Disponible" else "Excedido"); Text(money(kotlin.math.abs(view.remaining)), fontWeight = FontWeight.Bold, color = if (view.remaining >= 0.0) Color(0xFF237547) else Color(0xFFB3261E)) }
+                Text(String.format(java.util.Locale("es", "MX"), "Uso del presupuesto: %.1f%%", view.percent), fontSize = 12.sp, color = if (view.percent > 100.0) Color(0xFFB3261E) else Color.Gray)
+                val dates = listOf(item.optString("startDate"), item.optString("endDate")).filter { it.isNotBlank() }
+                if (dates.isNotEmpty()) Text("Periodo: " + dates.joinToString(" — "), fontSize = 12.sp)
+                if (item.optString("notes").isNotBlank()) Text(item.optString("notes"), fontSize = 12.sp, color = Color.Gray)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { editingId = item.optString("id"); project = item.optString("project"); amount = item.optDouble("amount").toString(); startDate = item.optString("startDate"); endDate = item.optString("endDate"); notes = item.optString("notes"); message = "" }) { Text("Editar") }
+                    TextButton(onClick = { budgets.removeAll { it.optString("id") == item.optString("id") }; persist(); if (editingId == item.optString("id")) { editingId = null; project = ""; amount = ""; startDate = ""; endDate = ""; notes = "" } }) { Text("Eliminar") }
+                }
+            }
+        }
+    }
+    Text("Los gastos se leen del módulo Finanzas y no se modifican desde aquí. El control compara los importes registrados; no bloquea compras ni pagos automáticamente.", color = Color(0xFF8A4B00), fontSize = 12.sp)
+}
 @Composable
 private fun ProjectProfitabilityScreen(context: Context) {
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
