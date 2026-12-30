@@ -1615,6 +1615,66 @@ private fun PublishScreen(context: Context) {
             Text("Este panel es de consulta: no fusiona, renombra ni modifica las fichas originales. Los estados se actualizan en sus respectivos módulos.", fontSize = 11.sp, color = Color.Gray)
         }
     }
+    val calendarEvents = remember(workTasks.size, contentPipeline.size, queue.size) {
+        mutableListOf<JSONObject>().apply {
+            workTasks.forEach { item ->
+                val date = item.optString("dueDate").trim()
+                if (date.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) && item.optString("status") != "Terminada") {
+                    add(JSONObject().apply {
+                        put("date", date); put("title", item.optString("title"))
+                        put("kind", "Entrega de tarea"); put("project", item.optString("project").ifBlank { "General / sin asignar" })
+                        put("detail", listOf(item.optString("status"), item.optString("assignee")).filter { it.isNotBlank() }.joinToString(" · "))
+                    })
+                }
+            }
+            contentPipeline.forEach { item ->
+                val date = item.optString("dueDate").trim()
+                if (date.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) && item.optString("stage") != "Publicado") {
+                    add(JSONObject().apply {
+                        put("date", date); put("title", item.optString("title"))
+                        put("kind", "Entrega de contenido"); put("project", item.optString("project").ifBlank { "Sin proyecto asignado" })
+                        put("detail", item.optString("stage"))
+                    })
+                }
+            }
+            queue.forEach { item ->
+                val date = item.optString("scheduledAt").trim().take(10)
+                if (date.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) && !item.optString("status").startsWith("Publicada")) {
+                    add(JSONObject().apply {
+                        put("date", date); put("title", item.optString("title"))
+                        put("kind", "Publicación programada"); put("project", "Distribución")
+                        put("detail", item.optString("platforms").let { platforms ->
+                            if (platforms.startsWith("[")) runCatching { JSONArray(platforms).let { arr -> (0 until arr.length()).joinToString(", ") { idx -> arr.optString(idx) } } }.getOrDefault("")
+                            else platforms
+                        })
+                    })
+                }
+            }
+        }.sortedBy { it.optString("date") }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("📅 Agenda general de producción", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Reúne fechas límite de tareas, entregas del plan de contenido y publicaciones programadas. Es una vista de consulta: cada dato se sigue editando en su módulo original.", fontSize = 12.sp, color = Color.Gray)
+            val overdueEvents = calendarEvents.count { it.optString("date") < todayForTasks }
+            val todayEvents = calendarEvents.count { it.optString("date") == todayForTasks }
+            Text("${calendarEvents.size} evento(s) pendiente(s) · $todayEvents para hoy · $overdueEvents vencido(s)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            if (calendarEvents.isEmpty()) {
+                Text("Todavía no hay fechas válidas. Añade fechas con formato AAAA-MM-DD en tareas, piezas o publicaciones programadas.", fontSize = 12.sp, color = Color.Gray)
+            } else {
+                calendarEvents.take(40).groupBy { it.optString("date") }.forEach { (date, events) ->
+                    Divider()
+                    Text(date + when (date) { todayForTasks -> " · HOY"; in calendarEvents.filter { it.optString("date") < todayForTasks }.map { it.optString("date") }.distinct() -> " · VENCIDO"; else -> "" }, fontWeight = FontWeight.SemiBold, color = if (date < todayForTasks) Color(0xFFB3261E) else Color.Unspecified)
+                    events.forEach { event ->
+                        Text("• ${event.optString("title")}", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Text("${event.optString("kind")} · ${event.optString("project")}", fontSize = 11.sp, color = Color.Gray)
+                        if (event.optString("detail").isNotBlank()) Text(event.optString("detail"), fontSize = 11.sp, color = Color.Gray)
+                    }
+                }
+                if (calendarEvents.size > 40) Text("Se muestran los primeros 40 eventos por fecha.", fontSize = 11.sp, color = Color.Gray)
+            }
+        }
+    }
     Card(shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text("🧭 Planificador inteligente de producción", fontWeight = FontWeight.Bold, fontSize = 18.sp)
