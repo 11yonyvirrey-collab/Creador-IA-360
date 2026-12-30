@@ -1187,6 +1187,14 @@ private fun PublishScreen(context: Context) {
     var quoteCpm by remember { mutableStateOf("50") }
     var quoteProduction by remember { mutableStateOf("0") }
     var quoteLicense by remember { mutableStateOf("0") }
+    var proposalBrand by remember { mutableStateOf("") }
+    var proposalProject by remember { mutableStateOf("") }
+    var proposalDeliverables by remember { mutableStateOf("1 video corto + 2 historias") }
+    var proposalAudience by remember { mutableStateOf("") }
+    var proposalAmount by remember { mutableStateOf("") }
+    var proposalValidity by remember { mutableStateOf("15 días") }
+    var proposalText by remember { mutableStateOf("") }
+    var proposalOpportunityMenu by remember { mutableStateOf(false) }
     var incomeSource by remember { mutableStateOf("") }
     var incomeProject by remember { mutableStateOf("") }
     var incomeAmount by remember { mutableStateOf("") }
@@ -1478,6 +1486,53 @@ private fun PublishScreen(context: Context) {
                 Text("Tarifa calculada: " + String.format(java.util.Locale("es", "MX"), "$%,.2f MXN", suggestedQuote), fontWeight = FontWeight.Bold)
             } else {
                 Text("Completa los cuatro campos con valores válidos para calcular.", fontSize = 12.sp, color = Color.Gray)
+            }
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("✉️ Generador de propuestas para marcas", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Prepara un borrador editable para presentar una colaboración. Revísalo y adapta las condiciones antes de enviarlo.", fontSize = 12.sp, color = Color.Gray)
+            if (commercialOpportunities.isNotEmpty()) {
+                Box {
+                    OutlinedButton(onClick = { proposalOpportunityMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Cargar datos de una oportunidad") }
+                    DropdownMenu(expanded = proposalOpportunityMenu, onDismissRequest = { proposalOpportunityMenu = false }) {
+                        commercialOpportunities.forEach { item ->
+                            DropdownMenuItem(text = { Text(item.optString("brand") + " · " + item.optString("project")) }, onClick = {
+                                proposalBrand = item.optString("brand")
+                                proposalProject = item.optString("project")
+                                proposalAmount = if (item.optDouble("amount", 0.0) > 0.0) String.format(java.util.Locale.US, "%.2f", item.optDouble("amount")) else ""
+                                proposalOpportunityMenu = false
+                            })
+                        }
+                    }
+                }
+            }
+            OutlinedTextField(proposalBrand, { proposalBrand = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Marca destinataria") }, singleLine = true)
+            OutlinedTextField(proposalProject, { proposalProject = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Proyecto o campaña") }, singleLine = true)
+            OutlinedTextField(proposalAudience, { proposalAudience = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Audiencia objetivo / perfil") }, singleLine = true)
+            OutlinedTextField(proposalDeliverables, { proposalDeliverables = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Entregables propuestos") }, minLines = 2)
+            OutlinedTextField(proposalAmount, { proposalAmount = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Inversión propuesta (MXN)") }, singleLine = true)
+            OutlinedTextField(proposalValidity, { proposalValidity = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Vigencia de la propuesta") }, singleLine = true)
+            Button(onClick = {
+                val amount = proposalAmount.trim().replace(",", ".").toDoubleOrNull()
+                if (proposalBrand.isBlank() || proposalProject.isBlank() || proposalDeliverables.isBlank()) {
+                    status = "Completa marca, proyecto y entregables para generar la propuesta."
+                } else if (proposalAmount.isNotBlank() && (amount == null || !amount.isFinite() || amount < 0.0)) {
+                    status = "Escribe una inversión válida en MXN."
+                } else {
+                    val priceLine = if (amount != null) "Inversión propuesta: " + String.format(java.util.Locale("es", "MX"), "$%,.2f MXN", amount) else "Inversión: por definir de común acuerdo."
+                    proposalText = "PROPUESTA DE COLABORACIÓN\n\nPara: ${proposalBrand.trim()}\nProyecto: ${proposalProject.trim()}\n\nHola, equipo de ${proposalBrand.trim()}:\n\nMe gustaría presentarles una colaboración para ${proposalProject.trim()}. La propuesta busca conectar su marca con una audiencia interesada en el contenido y ofrecer una integración clara, creativa y alineada con los objetivos de ambas partes.\n\nAudiencia objetivo: ${proposalAudience.trim().ifBlank { "Por definir conjuntamente" }}\nEntregables: ${proposalDeliverables.trim()}\n$priceLine\nVigencia de esta propuesta: ${proposalValidity.trim().ifBlank { "Por acordar" }}\n\nPodemos ajustar calendario, formato, revisiones, derechos de uso y métricas de entrega antes de confirmar. Cualquier publicación patrocinada se identificará conforme a las normas aplicables y las políticas de cada plataforma.\n\nQuedo atento/a para conversar y adaptar la propuesta a sus necesidades.\n\nSaludos,\n[Tu nombre / nombre del proyecto]\n[Tu correo o contacto]"
+                    status = "Borrador de propuesta generado. Revísalo antes de enviarlo."
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("✦ Generar propuesta") }
+            if (proposalText.isNotBlank()) {
+                OutlinedTextField(proposalText, { proposalText = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Propuesta editable") }, minLines = 10)
+                OutlinedButton(onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Propuesta comercial", proposalText))
+                    status = "Propuesta copiada. Puedes pegarla en tu correo o mensaje."
+                }, modifier = Modifier.fillMaxWidth()) { Text("Copiar propuesta") }
             }
         }
     }
