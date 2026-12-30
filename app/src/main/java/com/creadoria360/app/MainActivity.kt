@@ -1527,6 +1527,9 @@ private fun PublishScreen(context: Context) {
         }
     }
     var workTaskProject by remember { mutableStateOf("General / sin asignar") }
+    var workTaskAssignee by remember { mutableStateOf("") }
+    var workTaskDueDate by remember { mutableStateOf("") }
+    val todayForTasks = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
     val workTaskProjectOptions = remember(independentProductions.size) {
         (listOf("General / sin asignar") + independentProductions.map { it.optString("title").trim() }.filter { it.isNotBlank() }).distinct()
     }
@@ -1576,6 +1579,8 @@ private fun PublishScreen(context: Context) {
                             Text("Tareas vinculadas: ${productionTasks.size} · $productionDone terminadas · $productionBlocked bloqueadas", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             productionTasks.forEach { linkedTask ->
                                 Text("• ${linkedTask.optString("title")} — ${linkedTask.optString("status")} · ${linkedTask.optString("priority", "Normal")}", fontSize = 11.sp)
+                                if (linkedTask.optString("assignee").isNotBlank()) Text("  Responsable: ${linkedTask.optString("assignee")}", fontSize = 11.sp)
+                                if (linkedTask.optString("dueDate").isNotBlank()) Text("  Fecha límite: ${linkedTask.optString("dueDate")}", fontSize = 11.sp)
                                 if (linkedTask.optString("blocker").isNotBlank()) Text("  Bloqueo: ${linkedTask.optString("blocker")}", fontSize = 11.sp, color = Color(0xFF8A4B00))
                             }
                             listOf(
@@ -1717,6 +1722,8 @@ private fun PublishScreen(context: Context) {
             OutlinedTextField(workTaskTitle, { workTaskTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Tarea concreta") }, singleLine = true)
             OutlinedTextField(workTaskDeliverable, { workTaskDeliverable = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Entregable o criterio de terminado") }, minLines = 2)
             OutlinedTextField(workTaskBlocker, { workTaskBlocker = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Bloqueo o dependencia (opcional)") }, minLines = 2)
+            OutlinedTextField(workTaskAssignee, { workTaskAssignee = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Responsable (opcional)") }, singleLine = true)
+            OutlinedTextField(workTaskDueDate, { workTaskDueDate = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fecha límite (AAAA-MM-DD, opcional)") }, singleLine = true)
             var newProjectMenu by remember { mutableStateOf(false) }
             Box(Modifier.fillMaxWidth()) {
                 OutlinedButton(onClick = { newProjectMenu = true }, modifier = Modifier.fillMaxWidth()) {
@@ -1750,12 +1757,15 @@ private fun PublishScreen(context: Context) {
                         put("deliverable", workTaskDeliverable.trim())
                         put("blocker", workTaskBlocker.trim())
                         put("project", workTaskProject)
+                        put("assignee", workTaskAssignee.trim())
+                        put("dueDate", workTaskDueDate.trim())
                         put("priority", workTaskPriority)
                         put("status", if (workTaskBlocker.isBlank()) "Pendiente" else "Bloqueada")
                     })
                     persistWorkTasks()
                     workTaskTitle = ""; workTaskDeliverable = ""; workTaskBlocker = ""
                     workTaskProject = "General / sin asignar"
+                    workTaskAssignee = ""; workTaskDueDate = ""
                     status = "Tarea operativa guardada."
                 }
             }, modifier = Modifier.fillMaxWidth()) { Text("Añadir tarea operativa") }
@@ -1766,6 +1776,12 @@ private fun PublishScreen(context: Context) {
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(taskItem.optString("title"), fontWeight = FontWeight.SemiBold)
                         Text("Producción: ${taskItem.optString("project").ifBlank { "General / sin asignar" }}", fontSize = 11.sp, color = Color.Gray)
+                        if (taskItem.optString("assignee").isNotBlank()) Text("Responsable: ${taskItem.optString("assignee")}", fontSize = 12.sp)
+                        val taskDueDate = taskItem.optString("dueDate")
+                        if (taskDueDate.isNotBlank()) {
+                            val isOverdue = taskDueDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) && taskDueDate < todayForTasks && taskItem.optString("status") != "Terminada"
+                            Text("Fecha límite: $taskDueDate" + if (isOverdue) " · ATRASADA" else "", fontSize = 12.sp, color = if (isOverdue) Color(0xFFB3261E) else Color.Gray, fontWeight = if (isOverdue) FontWeight.Bold else FontWeight.Normal)
+                        }
                         Text("Prioridad: ${taskItem.optString("priority", "Normal")}", fontSize = 11.sp, color = if (taskItem.optString("priority") == "Alta") Color(0xFF9C3B20) else Color.Gray)
                         if (taskItem.optString("deliverable").isNotBlank()) Text("Entregable: ${taskItem.optString("deliverable")}", fontSize = 12.sp)
                         if (taskItem.optString("blocker").isNotBlank()) Text("Bloqueo: ${taskItem.optString("blocker")}", fontSize = 12.sp, color = Color(0xFF8A4B00))
@@ -1938,7 +1954,7 @@ private fun AiTeamScreen(context: Context) {
                                 val tasksData = runCatching { JSONArray(prefs.getString("publishing_work_tasks_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
                                 for (i in 0 until minOf(tasksData.length(), 100)) {
                                     val item = tasksData.optJSONObject(i) ?: continue
-                                    append("- ").append(item.optString("title")).append(" | producción: ").append(item.optString("project").ifBlank { "General / sin asignar" }).append(" | estado: ").append(item.optString("status")).append(" | prioridad: ").append(item.optString("priority")).append(" | entregable: ").append(item.optString("deliverable")).append(" | bloqueo: ").append(item.optString("blocker")).append("\n")
+                                    append("- ").append(item.optString("title")).append(" | producción: ").append(item.optString("project").ifBlank { "General / sin asignar" }).append(" | responsable: ").append(item.optString("assignee")).append(" | fecha límite: ").append(item.optString("dueDate")).append(" | estado: ").append(item.optString("status")).append(" | prioridad: ").append(item.optString("priority")).append(" | entregable: ").append(item.optString("deliverable")).append(" | bloqueo: ").append(item.optString("blocker")).append("\n")
                                 }
                             }
                             if (task == AiTask.PERFORMANCE_ANALYSIS || task == AiTask.CONTENT_RECOMMENDATIONS) {
