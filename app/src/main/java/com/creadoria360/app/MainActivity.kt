@@ -338,7 +338,7 @@ fun VideoCreatorApp() {
                         "Radar" -> RadarScreen()
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
-                        "Ajustes" -> SettingsScreen(context)
+                        "Ajustes" -> SettingsScreen(context, savedProjects)
                     }
                 }
             }
@@ -787,7 +787,7 @@ private fun AiTeamScreen(context: Context) {
 }
 
 @Composable
-private fun SettingsScreen(context: Context) {
+private fun SettingsScreen(context: Context, savedProjects: MutableList<CreatorProject>) {
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     var notifications by remember { mutableStateOf(prefs.getBoolean("notifications", true)) }
     var backups by remember { mutableStateOf(prefs.getBoolean("local_backups", true)) }
@@ -864,6 +864,8 @@ private fun SettingsScreen(context: Context) {
                     if (index >= 0) merged[index] = project else merged.add(project)
                 }
                 writeProjects(context, merged)
+                savedProjects.clear()
+                savedProjects.addAll(merged)
                 backupStatus = "Restauración completada: ${imported.size} proyecto(s) importado(s). Los proyectos con el mismo nombre se actualizaron."
                 Toast.makeText(context, backupStatus, Toast.LENGTH_LONG).show()
             }.onFailure {
