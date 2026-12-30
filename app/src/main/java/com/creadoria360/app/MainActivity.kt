@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -382,6 +382,7 @@ fun VideoCreatorApp() {
                         "Cine IA" -> CineStudioScreen()
                         "Continuidad" -> ProductionContinuityCenterScreen(context)
                     "Guiones" -> ScriptSceneCenterScreen(context)
+                        "Storyboard" -> StoryboardPlanningScreen(context)
                         "Radar" -> RadarScreen()
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
@@ -3381,6 +3382,143 @@ private fun ScriptSceneCenterScreen(context: Context) {
         dismissButton = { TextButton(onClick = { showEditor = false }) { Text("Cancelar") } }
     )
     Text("Los guiones se guardan localmente en este dispositivo. El centro organiza fichas y versiones declaradas; no genera diálogos automáticamente ni sincroniza archivos externos.", color = Color.Gray, fontSize = 11.sp)
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StoryboardPlanningScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val storageKey = "production_storyboard_shots_v1"
+    data class Shot(val id: String, val project: String, val episode: String, val scene: String, val number: String, val title: String, val framing: String, val angle: String, val movement: String, val duration: String, val visual: String, val notes: String, val updatedAt: Long)
+    fun readShots(): List<Shot> = runCatching {
+        val array = JSONArray(prefs.getString(storageKey, "[]") ?: "[]")
+        buildList { for (i in 0 until array.length()) {
+            val o = array.optJSONObject(i) ?: continue
+            add(Shot(o.optString("id"), o.optString("project"), o.optString("episode"), o.optString("scene"), o.optString("number"), o.optString("title"), o.optString("framing"), o.optString("angle"), o.optString("movement"), o.optString("duration"), o.optString("visual"), o.optString("notes"), o.optLong("updatedAt")))
+        } }
+    }.getOrDefault(emptyList())
+    var shots by remember { mutableStateOf(readShots()) }
+    var filter by remember { mutableStateOf("Todos") }
+    var showEditor by remember { mutableStateOf(false) }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var project by remember { mutableStateOf(prefs.getString("cine_title", "") ?: "") }
+    var episode by remember { mutableStateOf("") }
+    var scene by remember { mutableStateOf("") }
+    var number by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("") }
+    var framing by remember { mutableStateOf("Plano general") }
+    var angle by remember { mutableStateOf("Normal") }
+    var movement by remember { mutableStateOf("Fija") }
+    var duration by remember { mutableStateOf("") }
+    var visual by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var formError by remember { mutableStateOf("") }
+    val framings = listOf("Gran plano general", "Plano general", "Plano entero", "Plano medio", "Primer plano", "Primerísimo primer plano", "Detalle")
+    val angles = listOf("Normal", "Picado", "Contrapicado", "Cenital", "Nadir", "Holandés")
+    val movements = listOf("Fija", "Paneo", "Tilt", "Travelling", "Dolly", "Zoom", "Seguimiento", "Cámara en mano")
+    fun persist(updated: List<Shot>) {
+        val array = JSONArray()
+        updated.forEach { item -> array.put(JSONObject().apply {
+            put("id", item.id); put("project", item.project); put("episode", item.episode); put("scene", item.scene); put("number", item.number)
+            put("title", item.title); put("framing", item.framing); put("angle", item.angle); put("movement", item.movement)
+            put("duration", item.duration); put("visual", item.visual); put("notes", item.notes); put("updatedAt", item.updatedAt)
+        }) }
+        prefs.edit().putString(storageKey, array.toString()).apply()
+        shots = updated
+    }
+    fun resetEditor() {
+        editingId = null; project = prefs.getString("cine_title", "") ?: ""; episode = ""; scene = ""; number = ""; title = ""
+        framing = "Plano general"; angle = "Normal"; movement = "Fija"; duration = ""; visual = ""; notes = ""; formError = ""; showEditor = true
+    }
+    fun editShot(item: Shot) {
+        editingId = item.id; project = item.project; episode = item.episode; scene = item.scene; number = item.number; title = item.title
+        framing = item.framing; angle = item.angle; movement = item.movement; duration = item.duration; visual = item.visual; notes = item.notes
+        formError = ""; showEditor = true
+    }
+    val visible = shots.filter { filter == "Todos" || it.project == filter }
+        .sortedWith(compareBy<Shot> { it.project.lowercase(java.util.Locale.ROOT) }.thenBy { it.episode }.thenBy { it.scene }.thenBy { it.number })
+    val projects = listOf("Todos") + shots.map { it.project }.filter { it.isNotBlank() }.distinct().sorted()
+    ModuleHeader("🎞️ Storyboard y planificación de planos", "Desglosa cada escena en planos y define encuadre, ángulo, movimiento y referencia visual.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Plan de rodaje visual", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Planos registrados: ${shots.size} · Proyectos: ${shots.map { it.project }.filter { it.isNotBlank() }.distinct().size}", fontSize = 12.sp)
+            Button(onClick = { resetEditor() }, modifier = Modifier.fillMaxWidth()) { Text("＋ Añadir plano") }
+        }
+    }
+    if (projects.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        projects.forEach { item -> FilterChip(selected = filter == item, onClick = { filter = item }, label = { Text(item) }) }
+    }
+    if (visible.isEmpty()) Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text("Todavía no hay planos", fontWeight = FontWeight.Bold)
+            Text("Añade el primer plano y vincúlalo con su proyecto, episodio y escena.", color = Color.Gray, fontSize = 13.sp)
+        }
+    }
+    visible.forEach { item ->
+        Card(shape = RoundedCornerShape(15.dp)) {
+            Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("${item.number.ifBlank { "Plano" }} · ${item.title}", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("${item.project.ifBlank { "Proyecto sin asignar" }} · Episodio ${item.episode.ifBlank { "—" }} · Escena ${item.scene.ifBlank { "—" }}", color = Purple, fontSize = 12.sp)
+                Text("${item.framing} · Ángulo ${item.angle} · ${item.movement}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                if (item.duration.isNotBlank()) Text("Duración estimada: ${item.duration}", fontSize = 12.sp)
+                if (item.visual.isNotBlank()) Text("Referencia visual: ${item.visual}", fontSize = 13.sp)
+                if (item.notes.isNotBlank()) Text("Notas: ${item.notes}", fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { editShot(item) }) { Text("Editar") }
+                    TextButton(onClick = { persist(shots.filterNot { it.id == item.id }) }) { Text("Eliminar", color = Color(0xFFB3261E)) }
+                }
+            }
+        }
+    }
+    if (showEditor) AlertDialog(
+        onDismissRequest = { showEditor = false },
+        title = { Text(if (editingId == null) "Nuevo plano" else "Editar plano") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(project, { project = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Película / miniserie") }, singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                OutlinedTextField(episode, { episode = it }, modifier = Modifier.weight(1f), label = { Text("Episodio") }, singleLine = true)
+                OutlinedTextField(scene, { scene = it }, modifier = Modifier.weight(1f), label = { Text("Escena") }, singleLine = true)
+                OutlinedTextField(number, { number = it }, modifier = Modifier.weight(1f), label = { Text("Plano") }, singleLine = true)
+            }
+            OutlinedTextField(title, { title = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Descripción breve *") }, singleLine = true)
+            Text("Encuadre", fontWeight = FontWeight.SemiBold)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                framings.chunked(2).forEach { group -> Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    group.forEach { option -> FilterChip(selected = framing == option, onClick = { framing = option }, label = { Text(option) }) }
+                } }
+            }
+            Text("Ángulo de cámara", fontWeight = FontWeight.SemiBold)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                angles.chunked(3).forEach { group -> Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    group.forEach { option -> FilterChip(selected = angle == option, onClick = { angle = option }, label = { Text(option) }) }
+                } }
+            }
+            Text("Movimiento", fontWeight = FontWeight.SemiBold)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                movements.chunked(2).forEach { group -> Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    group.forEach { option -> FilterChip(selected = movement == option, onClick = { movement = option }, label = { Text(option) }) }
+                } }
+            }
+            OutlinedTextField(duration, { duration = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Duración estimada (ej. 8 s)") }, singleLine = true)
+            OutlinedTextField(visual, { visual = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Referencia visual / prompt") }, minLines = 3)
+            OutlinedTextField(notes, { notes = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Notas de producción") }, minLines = 2)
+            if (formError.isNotBlank()) Text(formError, color = Color(0xFFB3261E), fontSize = 12.sp)
+        } },
+        confirmButton = { Button(onClick = {
+            val cleanTitle = title.trim()
+            if (cleanTitle.isBlank()) formError = "Describe el plano para poder guardarlo."
+            else {
+                val now = System.currentTimeMillis()
+                val item = Shot(editingId ?: java.util.UUID.randomUUID().toString(), project.trim(), episode.trim(), scene.trim(), number.trim(), cleanTitle, framing, angle, movement, duration.trim(), visual.trim(), notes.trim(), now)
+                persist(if (editingId == null) shots + item else shots.map { if (it.id == editingId) item else it })
+                showEditor = false
+            }
+        }) { Text("Guardar plano") } },
+        dismissButton = { TextButton(onClick = { showEditor = false }) { Text("Cancelar") } }
+    )
+    Text("El storyboard guarda fichas de planificación localmente. Las referencias visuales son texto descriptivo; no generan imágenes ni sincronizan automáticamente con herramientas externas.", color = Color.Gray, fontSize = 11.sp)
 }
 
 fun ProductionContinuityCenterScreen(context: Context) {
