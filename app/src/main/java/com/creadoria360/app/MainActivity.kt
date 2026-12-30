@@ -1613,7 +1613,7 @@ private fun PublishScreen(context: Context) {
             Text("Contenido: $totalItems pieza(s) · $finishedItems publicada(s)")
             Text("Tareas: $totalTasks · $completedTasks terminada(s) · $activeTasks en curso · $blockedTasks bloqueada(s)")
             Text("Avance de tareas verificadas: $completion%")
-            LinearProgressIndicator(progress = { if (totalTasks == 0) 0f else completedTasks.toFloat() / totalTasks.toFloat() }, modifier = Modifier.fillMaxWidth())
+            LinearProgressIndicator(progress = if (totalTasks == 0) 0f else completedTasks.toFloat() / totalTasks.toFloat(), modifier = Modifier.fillMaxWidth())
             Text("El porcentaje solo cuenta tareas que marcaste como terminadas; las piezas publicadas se cuentan por separado.", fontSize = 11.sp, color = Color.Gray)
         }
     }
