@@ -34,6 +34,8 @@ private val Purple = Color(0xFF7560C8)
 private val SurfaceBg = Color(0xFFF4F1FA)
 private const val PREFS_NAME = "creador_ia_360_project"
 private const val PROJECTS_KEY = "saved_projects_v1"
+private const val PROJECT_SNAPSHOTS_KEY = "project_snapshots_v1"
+private const val PROJECT_SNAPSHOT_LIMIT = 10
 private const val AI_HISTORY_KEY = "ai_conversation_history_v1"
 private const val AI_HISTORY_LIMIT = 8
 
@@ -88,7 +90,29 @@ private fun readProjects(context: Context): List<CreatorProject> {
     } catch (_: Exception) { emptyList() }
 }
 
+private fun readProjectSnapshotCount(context: Context): Int {
+    val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .getString(PROJECT_SNAPSHOTS_KEY, "[]") ?: "[]"
+    return runCatching { JSONArray(raw).length() }.getOrDefault(0)
+}
+
 private fun writeProjects(context: Context, projects: List<CreatorProject>) {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val previous = prefs.getString(PROJECTS_KEY, "[]") ?: "[]"
+    val backupsEnabled = prefs.getBoolean("local_backups", true)
+    if (backupsEnabled && runCatching { JSONArray(previous).length() > 0 }.getOrDefault(false)) {
+        runCatching {
+            val history = JSONArray(prefs.getString(PROJECT_SNAPSHOTS_KEY, "[]") ?: "[]")
+            history.put(JSONObject().apply {
+                put("createdAt", System.currentTimeMillis())
+                put("projects", previous)
+            })
+            val trimmed = JSONArray()
+            val first = (history.length() - PROJECT_SNAPSHOT_LIMIT).coerceAtLeast(0)
+            for (i in first until history.length()) trimmed.put(history.getJSONObject(i))
+            prefs.edit().putString(PROJECT_SNAPSHOTS_KEY, trimmed.toString()).apply()
+        }
+    }
     val array = JSONArray()
     projects.forEach { project ->
         array.put(JSONObject().apply {
@@ -100,8 +124,7 @@ private fun writeProjects(context: Context, projects: List<CreatorProject>) {
             put("script", project.script)
         })
     }
-    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        .edit().putString(PROJECTS_KEY, array.toString()).apply()
+    prefs.edit().putString(PROJECTS_KEY, array.toString()).apply()
 }
 
 class MainActivity : ComponentActivity() {
@@ -793,6 +816,7 @@ private fun SettingsScreen(context: Context, savedProjects: MutableList<CreatorP
     var backups by remember { mutableStateOf(prefs.getBoolean("local_backups", true)) }
     var diagnostics by remember { mutableStateOf(prefs.getBoolean("diagnostics", true)) }
     var backupStatus by remember { mutableStateOf("Exporta una copia de tus proyectos para conservarla fuera del teléfono.") }
+    var localSnapshotCount by remember { mutableIntStateOf(readProjectSnapshotCount(context)) }
 
     val exportProjectsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -864,6 +888,7 @@ private fun SettingsScreen(context: Context, savedProjects: MutableList<CreatorP
                     if (index >= 0) merged[index] = project else merged.add(project)
                 }
                 writeProjects(context, merged)
+                localSnapshotCount = readProjectSnapshotCount(context)
                 savedProjects.clear()
                 savedProjects.addAll(merged)
                 backupStatus = "Restauración completada: ${imported.size} proyecto(s) importado(s). Los proyectos con el mismo nombre se actualizaron."
@@ -879,7 +904,7 @@ private fun SettingsScreen(context: Context, savedProjects: MutableList<CreatorP
     Card(shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SettingSwitch("Notificaciones de fallas", notifications) { notifications = it; prefs.edit().putBoolean("notifications", it).apply() }
-            SettingSwitch("Respaldo local de borradores", backups) { backups = it; prefs.edit().putBoolean("local_backups", it).apply() }
+            SettingSwitch("Historial automático de proyectos", backups) { backups = it; prefs.edit().putBoolean("local_backups", it).apply() }
             SettingSwitch("Diagnóstico al abrir la app", diagnostics) { diagnostics = it; prefs.edit().putBoolean("diagnostics", it).apply() }
         }
     }
@@ -894,6 +919,7 @@ private fun SettingsScreen(context: Context, savedProjects: MutableList<CreatorP
                 Text("Restaurar proyectos desde una copia")
             }
             Text(backupStatus, fontSize = 12.sp, color = Purple)
+            Text("Historial automático: $localSnapshotCount de $PROJECT_SNAPSHOT_LIMIT copias locales guardadas. Se crea una copia de los proyectos anteriores cada vez que se guardan cambios; las más antiguas se rotan automáticamente.", fontSize = 11.sp, color = Color.Gray)
             Text("La restauración combina los proyectos: si un nombre ya existe, se actualiza ese proyecto. No borra los demás.", fontSize = 11.sp, color = Color.Gray)
         }
     }
