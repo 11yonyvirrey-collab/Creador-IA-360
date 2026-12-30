@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -500,6 +501,32 @@ private fun CineStudioScreen() {
     val aiBackendUrl = prefs.getString("gemini_backend_url", "") ?: ""
     val aiBackendToken = prefs.getString("gemini_backend_token", "") ?: ""
     var productionBackupStatus by remember { mutableStateOf("Exporta una copia JSON para conservar la producción completa fuera del teléfono.") }
+    fun persist() {
+        prefs.edit().putString("cine_title", title).putString("cine_format", format)
+            .putString("cine_genre", genre).putString("cine_episodes", episodes)
+            .putString("cine_premise", premise).putString("cine_characters", characters)
+            .putString("cine_master_bible_v1", masterBible)
+            .putString("cine_continuity_notes_v1", continuityNotes)
+            .putString("cine_episode_focus_v1", episodeFocus)
+            .putString("cine_shooting_plan_v1", productionPlan).putString("cine_shooting_calendar_v1", shootingCalendar)
+            .putString("cine_budget_limit_v1", budgetLimit).putString("cine_expense_log_v1", expenseLog)
+            .putString("cine_scene_budget_estimate_v1", sceneBudgetEstimate)
+            .putString("cine_casting_plan_v1", castingPlan)
+            .putString("cine_director_log_v1", directorLog)
+            .putString("cine_postproduction_plan_v1", postProductionPlan)
+            .putString("cine_sound_design_plan_v1", soundDesignPlan)
+            .putString("cine_voice_dubbing_plan_v1", voiceDubbingPlan)
+            .putString("cine_music_score_plan_v1", musicScorePlan)
+            .putString("cine_trailer_promo_plan_v1", trailerPromoPlan)
+            .putString("cine_poster_art_plan_v1", posterArtPlan)
+            .putString("cine_social_brand_kit_v1", socialBrandKit)
+            .putString("cine_resource_plan_v1", resourcePlan).putString("cine_free_alternatives_v1", freeAlternatives)
+            .putString("cine_outline", result)
+            .putString("cine_artifacts_v1", JSONObject().apply {
+                artifacts.forEach { (key, value) -> put(key, value) }
+            }.toString())
+            .putString("cine_ideas", ideas).apply()
+    }
     val exportProductionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
@@ -567,33 +594,6 @@ private fun CineStudioScreen() {
             }.onFailure { productionBackupStatus = "No se pudo restaurar: ${it.message ?: "archivo no válido"}" }
         }
     }
-    fun persist() {
-        prefs.edit().putString("cine_title", title).putString("cine_format", format)
-            .putString("cine_genre", genre).putString("cine_episodes", episodes)
-            .putString("cine_premise", premise).putString("cine_characters", characters)
-            .putString("cine_master_bible_v1", masterBible)
-            .putString("cine_continuity_notes_v1", continuityNotes)
-            .putString("cine_episode_focus_v1", episodeFocus)
-            .putString("cine_shooting_plan_v1", productionPlan).putString("cine_shooting_calendar_v1", shootingCalendar)
-            .putString("cine_budget_limit_v1", budgetLimit).putString("cine_expense_log_v1", expenseLog)
-            .putString("cine_scene_budget_estimate_v1", sceneBudgetEstimate)
-            .putString("cine_casting_plan_v1", castingPlan)
-            .putString("cine_director_log_v1", directorLog)
-            .putString("cine_postproduction_plan_v1", postProductionPlan)
-            .putString("cine_sound_design_plan_v1", soundDesignPlan)
-            .putString("cine_voice_dubbing_plan_v1", voiceDubbingPlan)
-            .putString("cine_music_score_plan_v1", musicScorePlan)
-            .putString("cine_trailer_promo_plan_v1", trailerPromoPlan)
-            .putString("cine_poster_art_plan_v1", posterArtPlan)
-            .putString("cine_social_brand_kit_v1", socialBrandKit)
-            .putString("cine_resource_plan_v1", resourcePlan).putString("cine_free_alternatives_v1", freeAlternatives)
-            .putString("cine_outline", result)
-            .putString("cine_artifacts_v1", JSONObject().apply {
-                artifacts.forEach { (key, value) -> put(key, value) }
-            }.toString())
-            .putString("cine_ideas", ideas).apply()
-    }
-
     var productionLibraryRaw by remember { mutableStateOf(prefs.getString("cine_productions_library_v1", "[]") ?: "[]") }
     var productionLibraryExpanded by remember { mutableStateOf(false) }
     var libraryStatus by remember { mutableStateOf("Guarda cada película o miniserie por separado en la biblioteca local.") }
@@ -1854,7 +1854,7 @@ private fun PublishScreen(context: Context) {
                     Text("Campañas", fontSize = 10.sp, color = Color.Gray)
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(dashboardStepTotal == 0 ? "0%" : String.format(java.util.Locale.US, "%.0f%%", dashboardStepDone.toDouble() * 100.0 / dashboardStepTotal.toDouble()), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text(if (dashboardStepTotal == 0) "0%" else String.format(java.util.Locale.US, "%.0f%%", dashboardStepDone.toDouble() * 100.0 / dashboardStepTotal.toDouble()), fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     Text("Avance campañas", fontSize = 10.sp, color = Color.Gray)
                 }
             }
@@ -3267,8 +3267,7 @@ private fun DiagnosticsCenterScreen(context: Context) {
     }
 }
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private @OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ScriptSceneCenterScreen(context: Context) {
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
@@ -4231,6 +4230,7 @@ private fun StoryboardPlanningScreen(context: Context) {
     Text("El storyboard guarda fichas de planificación localmente. Las referencias visuales son texto descriptivo; no generan imágenes ni sincronizan automáticamente con herramientas externas.", color = Color.Gray, fontSize = 11.sp)
 }
 
+@Composable
 fun ProductionContinuityCenterScreen(context: Context) {
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     val storageKey = "production_continuity_records_v1"
@@ -6394,7 +6394,7 @@ private fun ProductionReleaseLaunchScreen(context: Context) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(item.optString("title", "Sin título"), style = MaterialTheme.typography.titleMedium)
-                    Text("\${item.optString("type")} · \${item.optString("project", "Sin proyecto")}", color = Color.Gray)
+                    Text("${item.optString("type")} · \${item.optString("project", "Sin proyecto")}", color = Color.Gray)
                     Text("\${item.optString("releaseDate", "Fecha pendiente")} \${item.optString("releaseTime")}".trim())
                     Text("Plataforma: \${item.optString("platform", "Sin definir")} · Territorio: \${item.optString("territory", "Sin definir")}")
                     Text("Estado: \${item.optString("status")}")
