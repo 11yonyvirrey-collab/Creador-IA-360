@@ -1605,26 +1605,24 @@ private fun AiTeamScreen(context: Context) {
                                 val metrics = runCatching { JSONArray(prefs.getString("publishing_campaign_metrics_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
                                 val campaigns = runCatching { JSONArray(prefs.getString("publishing_campaigns_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
                                 val experiments = runCatching { JSONArray(prefs.getString("publishing_content_experiments_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
-                                append("\\n\\nDATOS LOCALES DE CAMPAÑAS Y PUBLICACIONES (registros manuales del usuario; no son datos en vivo):\\n")
-                                append("CAMPAÑAS:\\n")
+                                append("\n\nDATOS LOCALES DE CAMPAÑAS Y PUBLICACIONES (registros manuales del usuario; no son datos en vivo):\n")
+                                append("CAMPAÑAS:\n")
                                 for (i in 0 until minOf(campaigns.length(), 30)) {
                                     val item = campaigns.optJSONObject(i) ?: continue
-                                    append("- ").append(item.optString("name")).append(" | proyecto: ").append(item.optString("project")).append(" | objetivo: ").append(item.optString("goal")).append("\\n")
+                                    append("- ").append(item.optString("name")).append(" | proyecto: ").append(item.optString("project")).append(" | objetivo: ").append(item.optString("goal")).append("\n")
                                 }
-                                append("MÉTRICAS:\\n")
+                                append("MÉTRICAS:\n")
                                 for (i in 0 until minOf(metrics.length(), 100)) {
                                     val item = metrics.optJSONObject(i) ?: continue
-                                    append("- campaña: ").append(item.optString("campaignName")).append(" | plataforma: ").append(item.optString("platform")).append(" | fecha: ").append(item.optString("date")).append(" | formato: ").append(item.optString("format")).append(" | vistas: ").append(item.optLong("views")).append(" | interacciones: ").append(item.optLong("interactions")).append(" | clics: ").append(item.optLong("clicks")).append("\\n")
+                                    append("- campaña: ").append(item.optString("campaignName")).append(" | plataforma: ").append(item.optString("platform")).append(" | fecha: ").append(item.optString("date")).append(" | formato: ").append(item.optString("format")).append(" | vistas: ").append(item.optLong("views")).append(" | interacciones: ").append(item.optLong("interactions")).append(" | clics: ").append(item.optLong("clicks")).append("\n")
                                 }
-                                append("EXPERIMENTOS:\\n")
+                                append("EXPERIMENTOS:\n")
                                 for (i in 0 until minOf(experiments.length(), 60)) {
                                     val item = experiments.optJSONObject(i) ?: continue
-                                    append("- idea: ").append(item.optString("idea")).append(" | hipótesis: ").append(item.optString("hypothesis")).append(" | variable: ").append(item.optString("variable")).append(" | resultado: ").append(item.optString("result")).append(" | revisado: ").append(item.optBoolean("done")).append("\\n")
+                                    append("- idea: ").append(item.optString("idea")).append(" | hipótesis: ").append(item.optString("hypothesis")).append(" | variable: ").append(item.optString("variable")).append(" | resultado: ").append(item.optString("result")).append(" | revisado: ").append(item.optBoolean("done")).append("\n")
                                 }
                             }
                         }
-                            "USUARIO (${turn.task}): ${turn.question.take(500)}\nASISTENTE (${turn.engine}): ${turn.answer.take(900)}"
-                        } else ""
                         val orchestrated = AiOrchestrator.execute(engine, backendUrl, task, request, contextText, backendToken)
                         val result = orchestrated.result
                         answer = result.text
