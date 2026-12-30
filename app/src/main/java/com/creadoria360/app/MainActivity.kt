@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -389,6 +389,7 @@ fun VideoCreatorApp() {
                         "Contratos" -> BrandAgreementsScreen(context)
                         "Cobros" -> BrandBillingScreen(context)
                         "Finanzas" -> FinancialAnalysisScreen(context)
+                        "Rentabilidad" -> ProjectProfitabilityScreen(context)
                         "Ajustes" -> SettingsScreen(context, savedProjects)
                     }
                 }
@@ -3154,6 +3155,67 @@ private fun BrandAgreementsScreen(context: Context) {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProjectProfitabilityScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val incomes = remember {
+        runCatching {
+            val saved = JSONArray(prefs.getString("publishing_income_records_v1", "[]") ?: "[]")
+            buildList { for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) } }
+        }.getOrDefault(emptyList())
+    }
+    val expenses = remember {
+        runCatching {
+            val saved = JSONArray(prefs.getString("financial_expenses_v1", "[]") ?: "[]")
+            buildList { for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) } }
+        }.getOrDefault(emptyList())
+    }
+    fun clean(value: String) = value.trim().ifBlank { "Sin proyecto asignado" }
+    fun money(value: Double) = String.format(java.util.Locale("es", "MX"), "$%,.2f MXN", value)
+    val projectNames = (incomes.map { clean(it.optString("project")) } + expenses.map { clean(it.optString("project")) }).distinct().sorted()
+    data class ProjectResult(val name: String, val collected: Double, val pending: Double, val estimated: Double, val costs: Double) { val net: Double get() = collected - costs }
+    val results = projectNames.map { name ->
+        val projectIncome = incomes.filter { clean(it.optString("project")) == name }
+        val projectExpenses = expenses.filter { clean(it.optString("project")) == name }
+        ProjectResult(
+            name,
+            projectIncome.filter { it.optString("status") == "Cobrado" }.sumOf { it.optDouble("amount", 0.0).coerceAtLeast(0.0) },
+            projectIncome.filter { it.optString("status") == "Pendiente" }.sumOf { it.optDouble("amount", 0.0).coerceAtLeast(0.0) },
+            projectIncome.filter { it.optString("status") == "Estimado" }.sumOf { it.optDouble("amount", 0.0).coerceAtLeast(0.0) },
+            projectExpenses.sumOf { it.optDouble("amount", 0.0).coerceAtLeast(0.0) }
+        )
+    }.sortedByDescending { it.net }
+    val totalNet = results.sumOf { it.net }
+    val profitable = results.count { it.net > 0.005 }
+    val negative = results.count { it.net < -0.005 }
+    ModuleHeader("🎯 Rentabilidad por proyecto", "Compara ingresos efectivamente cobrados contra gastos registrados para conocer el resultado de cada producción.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Panorama de proyectos", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Proyectos con movimientos"); Text(results.size.toString(), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Con resultado positivo"); Text(profitable.toString(), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Con resultado negativo"); Text(negative.toString(), fontWeight = FontWeight.Bold) }
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Resultado neto conjunto", fontWeight = FontWeight.Bold); Text(money(totalNet), fontWeight = FontWeight.Bold, color = if (totalNet >= 0.0) Color(0xFF237547) else Color(0xFFB3261E)) }
+        }
+    }
+    Text("Resultados por proyecto", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+    if (results.isEmpty()) Text("Todavía no hay movimientos para comparar. Registra ingresos cobrados y gastos en Finanzas.", color = Color.Gray, fontSize = 13.sp)
+    results.forEach { item ->
+        Card(shape = RoundedCornerShape(14.dp)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(item.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Ingresos cobrados"); Text(money(item.collected), fontWeight = FontWeight.SemiBold) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Gastos"); Text(money(item.costs), fontWeight = FontWeight.SemiBold) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Resultado neto"); Text(money(item.net), fontWeight = FontWeight.Bold, color = if (item.net >= 0.0) Color(0xFF237547) else Color(0xFFB3261E)) }
+                if (item.pending > 0.0) Text("Por cobrar: " + money(item.pending), fontSize = 12.sp)
+                if (item.estimated > 0.0) Text("Ingreso estimado: " + money(item.estimated), fontSize = 12.sp)
+                Text("Los pendientes y estimados se muestran aparte y no se consideran utilidad.", fontSize = 11.sp, color = Color.Gray)
+            }
+        }
+    }
+    Text("El análisis depende de que los nombres de proyecto coincidan en los registros de ingresos y gastos. No incluye impuestos, comisiones, depreciación ni costos no capturados; es una estimación de gestión, no contabilidad fiscal.", color = Color(0xFF8A4B00), fontSize = 12.sp)
+}
 @Composable
 private fun FinancialAnalysisScreen(context: Context) {
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
