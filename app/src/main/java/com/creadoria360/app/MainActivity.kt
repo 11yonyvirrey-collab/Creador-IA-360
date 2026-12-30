@@ -1478,6 +1478,110 @@ private fun PublishScreen(context: Context) {
             Text("El laboratorio no declara ganadores automáticamente: compara resultados reales y condiciones equivalentes.", fontSize = 12.sp, color = Color.Gray)
         }
     }
+    var pipelineTitle by remember { mutableStateOf("") }
+    var pipelineProject by remember { mutableStateOf("") }
+    var pipelineType by remember { mutableStateOf("Video corto") }
+    var pipelinePlatform by remember { mutableStateOf("YouTube") }
+    var pipelinePriority by remember { mutableStateOf("Normal") }
+    var pipelineDueDate by remember { mutableStateOf("") }
+    var pipelineNotes by remember { mutableStateOf("") }
+    val pipelineStages = listOf("Idea", "Guion", "Producción", "Edición", "Revisión", "Listo", "En cola", "Publicado")
+    val contentPipeline = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString("publishing_content_pipeline_v1", "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    fun persistContentPipeline() {
+        val saved = JSONArray()
+        contentPipeline.forEach { saved.put(it) }
+        prefs.edit().putString("publishing_content_pipeline_v1", saved.toString()).apply()
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("🧭 Planificador inteligente de producción", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Organiza cada pieza desde la idea hasta su publicación. Los registros se guardan localmente.", fontSize = 12.sp, color = Color.Gray)
+            OutlinedTextField(pipelineTitle, { pipelineTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Idea o pieza de contenido") }, singleLine = true)
+            OutlinedTextField(pipelineProject, { pipelineProject = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Proyecto o producción") }, singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                var typeMenu by remember { mutableStateOf(false) }
+                Box(Modifier.weight(1f)) {
+                    OutlinedButton(onClick = { typeMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(pipelineType, maxLines = 1) }
+                    DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
+                        listOf("Video corto", "Episodio", "Tráiler", "Detrás de cámaras", "Miniatura", "Publicación", "Otro").forEach { option ->
+                            DropdownMenuItem(text = { Text(option) }, onClick = { pipelineType = option; typeMenu = false })
+                        }
+                    }
+                }
+                var platformMenu by remember { mutableStateOf(false) }
+                Box(Modifier.weight(1f)) {
+                    OutlinedButton(onClick = { platformMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(pipelinePlatform) }
+                    DropdownMenu(expanded = platformMenu, onDismissRequest = { platformMenu = false }) {
+                        networks.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { pipelinePlatform = option; platformMenu = false }) }
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                var priorityMenu by remember { mutableStateOf(false) }
+                Box(Modifier.weight(1f)) {
+                    OutlinedButton(onClick = { priorityMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Prioridad: $pipelinePriority", maxLines = 1) }
+                    DropdownMenu(expanded = priorityMenu, onDismissRequest = { priorityMenu = false }) {
+                        listOf("Alta", "Normal", "Baja").forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { pipelinePriority = option; priorityMenu = false }) }
+                    }
+                }
+                OutlinedTextField(pipelineDueDate, { pipelineDueDate = it }, modifier = Modifier.weight(1f), label = { Text("Fecha (opcional)") }, singleLine = true, placeholder = { Text("AAAA-MM-DD") })
+            }
+            OutlinedTextField(pipelineNotes, { pipelineNotes = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Recursos, dependencias y notas") }, minLines = 2)
+            Button(onClick = {
+                if (pipelineTitle.isBlank()) {
+                    status = "Escribe una idea o pieza antes de guardarla."
+                } else {
+                    contentPipeline.add(JSONObject().apply {
+                        put("id", java.util.UUID.randomUUID().toString())
+                        put("title", pipelineTitle.trim()); put("project", pipelineProject.trim())
+                        put("type", pipelineType); put("platform", pipelinePlatform)
+                        put("priority", pipelinePriority); put("dueDate", pipelineDueDate.trim())
+                        put("notes", pipelineNotes.trim()); put("stage", "Idea")
+                    })
+                    persistContentPipeline()
+                    pipelineTitle = ""; pipelineProject = ""; pipelineDueDate = ""; pipelineNotes = ""
+                    status = "Pieza añadida al plan de producción."
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Añadir al plan") }
+            Text("Tablero de producción · ${contentPipeline.size} pieza(s)", fontWeight = FontWeight.SemiBold)
+            if (contentPipeline.isEmpty()) Text("Todavía no hay piezas. Añade una idea para iniciar el flujo.", color = Color.Gray, fontSize = 12.sp)
+            contentPipeline.toList().asReversed().forEach { item ->
+                Card(colors = CardDefaults.cardColors(containerColor = SurfaceBg), shape = RoundedCornerShape(12.dp)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(item.optString("title"), fontWeight = FontWeight.Bold)
+                        Text(listOf(item.optString("project"), item.optString("type"), item.optString("platform"), "Prioridad ${item.optString("priority")}").filter { it.isNotBlank() }.joinToString(" · "), fontSize = 11.sp, color = Color.Gray)
+                        if (item.optString("dueDate").isNotBlank()) Text("Fecha objetivo: ${item.optString("dueDate")}", fontSize = 12.sp)
+                        if (item.optString("notes").isNotBlank()) Text(item.optString("notes"), fontSize = 12.sp)
+                        var stageMenu by remember(item.optString("id")) { mutableStateOf(false) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                OutlinedButton(onClick = { stageMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Etapa: ${item.optString("stage")}", maxLines = 1) }
+                                DropdownMenu(expanded = stageMenu, onDismissRequest = { stageMenu = false }) {
+                                    pipelineStages.forEach { stage ->
+                                        DropdownMenuItem(text = { Text(stage) }, onClick = {
+                                            item.put("stage", stage)
+                                            val index = contentPipeline.indexOfFirst { it.optString("id") == item.optString("id") }
+                                            if (index >= 0) contentPipeline[index] = JSONObject(item.toString())
+                                            persistContentPipeline(); stageMenu = false
+                                        })
+                                    }
+                                }
+                            }
+                            TextButton(onClick = { contentPipeline.removeAll { it.optString("id") == item.optString("id") }; persistContentPipeline() }) { Text("Eliminar") }
+                        }
+                    }
+                }
+            }
+            Text("El estado solo cambia cuando lo actualizas; añadir una pieza no significa que esté producida ni publicada.", fontSize = 11.sp, color = Color.Gray)
+        }
+    }
     Card(shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Guía rápida de adaptación por plataforma", fontWeight = FontWeight.Bold)
@@ -1600,6 +1704,26 @@ private fun AiTeamScreen(context: Context) {
                                 append(history.takeLast(4).joinToString("\n\n") { turn ->
                                     "USUARIO (${turn.task}): ${turn.question.take(500)}\nASISTENTE (${turn.engine}): ${turn.answer.take(900)}"
                                 })
+                            }
+                            if (task == AiTask.CONTENT_PRODUCTION_PLAN) {
+                                val pipeline = runCatching { JSONArray(prefs.getString("publishing_content_pipeline_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
+                                val queueData = runCatching { JSONArray(prefs.getString("publishing_queue_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
+                                val campaignsData = runCatching { JSONArray(prefs.getString("publishing_campaigns_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
+                                append("\\n\\nTABLERO LOCAL DE PRODUCCIÓN (datos manuales; no implica tareas completadas):\\n")
+                                for (i in 0 until minOf(pipeline.length(), 100)) {
+                                    val item = pipeline.optJSONObject(i) ?: continue
+                                    append("- ").append(item.optString("title")).append(" | proyecto: ").append(item.optString("project")).append(" | tipo: ").append(item.optString("type")).append(" | plataforma: ").append(item.optString("platform")).append(" | prioridad: ").append(item.optString("priority")).append(" | fecha: ").append(item.optString("dueDate")).append(" | etapa: ").append(item.optString("stage")).append(" | notas: ").append(item.optString("notes")).append("\\n")
+                                }
+                                append("CAMPAÑAS EXISTENTES:\\n")
+                                for (i in 0 until minOf(campaignsData.length(), 40)) {
+                                    val item = campaignsData.optJSONObject(i) ?: continue
+                                    append("- ").append(item.optString("name")).append(" | proyecto: ").append(item.optString("project")).append(" | objetivo: ").append(item.optString("goal")).append("\\n")
+                                }
+                                append("COLA EDITORIAL:\\n")
+                                for (i in 0 until minOf(queueData.length(), 60)) {
+                                    val item = queueData.optJSONObject(i) ?: continue
+                                    append("- ").append(item.optString("title")).append(" | estado: ").append(item.optString("status")).append(" | plataformas: ").append(item.optString("platforms")).append("\\n")
+                                }
                             }
                             if (task == AiTask.PERFORMANCE_ANALYSIS || task == AiTask.CONTENT_RECOMMENDATIONS) {
                                 val metrics = runCatching { JSONArray(prefs.getString("publishing_campaign_metrics_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
