@@ -1104,6 +1104,25 @@ private fun PublishScreen(context: Context) {
     var interactions by remember { mutableStateOf("") }
     val targets = remember { mutableStateMapOf<String, Boolean>().apply { networks.forEach { put(it, false) } } }
     var status by remember { mutableStateOf("La cola se guarda localmente. La fecha y hora son una agenda editorial; no activan publicaciones automáticas.") }
+    var campaignName by remember { mutableStateOf("") }
+    var campaignProject by remember { mutableStateOf("") }
+    var campaignGoal by remember { mutableStateOf("") }
+    var campaignAudience by remember { mutableStateOf("") }
+    var campaignLaunchDate by remember { mutableStateOf("") }
+    var campaignNotes by remember { mutableStateOf("") }
+    val campaigns = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString("publishing_campaigns_v1", "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    fun persistCampaigns() {
+        val saved = JSONArray()
+        campaigns.forEach { saved.put(it) }
+        prefs.edit().putString("publishing_campaigns_v1", saved.toString()).apply()
+    }
     fun persistQueue() {
         val saved = JSONArray()
         queue.forEach { saved.put(it) }
@@ -1234,6 +1253,79 @@ private fun PublishScreen(context: Context) {
                                 }) { Text("Eliminar") }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("🎬 Asistente de campañas y lanzamientos", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Organiza la promoción de una película, miniserie, episodio o video en etapas claras.")
+            OutlinedTextField(campaignName, { campaignName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Nombre de la campaña") }, singleLine = true)
+            OutlinedTextField(campaignProject, { campaignProject = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Producción o contenido") }, singleLine = true)
+            OutlinedTextField(campaignGoal, { campaignGoal = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Objetivo (estreno, audiencia, tráiler, comunidad...)") })
+            OutlinedTextField(campaignAudience, { campaignAudience = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Audiencia objetivo") })
+            OutlinedTextField(campaignLaunchDate, { campaignLaunchDate = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fecha de lanzamiento (si está confirmada)") }, placeholder = { Text("AAAA-MM-DD o POR DEFINIR") }, singleLine = true)
+            OutlinedTextField(campaignNotes, { campaignNotes = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Notas, plataformas y recursos disponibles") })
+            Button(onClick = {
+                if (campaignName.isBlank() || campaignProject.isBlank()) {
+                    status = "Escribe el nombre de la campaña y la producción."
+                } else {
+                    val steps = JSONArray()
+                    listOf("Definir mensaje, audiencia y fecha", "Preparar identidad visual, cartel y miniaturas", "Crear teaser, tráiler y clips promocionales", "Adaptar textos, subtítulos y materiales por plataforma", "Revisar derechos, enlaces, créditos y aprobación", "Publicar manualmente y registrar enlaces/resultados").forEachIndexed { index, label ->
+                        steps.put(JSONObject().put("id", index + 1).put("label", label).put("done", false))
+                    }
+                    campaigns.add(JSONObject().apply {
+                        put("id", System.currentTimeMillis().toString())
+                        put("name", campaignName.trim())
+                        put("project", campaignProject.trim())
+                        put("goal", campaignGoal.trim())
+                        put("audience", campaignAudience.trim())
+                        put("launchDate", campaignLaunchDate.trim())
+                        put("notes", campaignNotes.trim())
+                        put("steps", steps)
+                    })
+                    persistCampaigns()
+                    campaignName = ""; campaignProject = ""; campaignGoal = ""; campaignAudience = ""; campaignLaunchDate = ""; campaignNotes = ""
+                    status = "Campaña creada y guardada en el dispositivo."
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("＋ Crear campaña") }
+            Text("Las etapas son una guía editable. No publican contenido ni crean recordatorios externos.", fontSize = 12.sp, color = Color.Gray)
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Campañas guardadas (" + campaigns.size + ")", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            if (campaigns.isEmpty()) Text("Todavía no hay campañas. Crea la primera arriba.", color = Color.Gray)
+            campaigns.toList().forEach { campaign ->
+                Card(colors = CardDefaults.cardColors(containerColor = SurfaceBg), shape = RoundedCornerShape(12.dp)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(campaign.optString("name"), fontWeight = FontWeight.Bold)
+                        Text("Producción: " + campaign.optString("project"), fontSize = 12.sp)
+                        if (campaign.optString("goal").isNotBlank()) Text("Objetivo: " + campaign.optString("goal"), fontSize = 12.sp)
+                        if (campaign.optString("audience").isNotBlank()) Text("Audiencia: " + campaign.optString("audience"), fontSize = 12.sp)
+                        Text("Lanzamiento: " + campaign.optString("launchDate").ifBlank { "Por definir" }, fontSize = 12.sp)
+                        val steps = campaign.optJSONArray("steps") ?: JSONArray()
+                        val doneCount = (0 until steps.length()).count { steps.optJSONObject(it)?.optBoolean("done", false) == true }
+                        Text("Progreso: " + doneCount + " de " + steps.length() + " etapas", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                        for (index in 0 until steps.length()) {
+                            val step = steps.optJSONObject(index) ?: continue
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = step.optBoolean("done", false), onCheckedChange = { checked ->
+                                    step.put("done", checked)
+                                    val campaignIndex = campaigns.indexOfFirst { it.optString("id") == campaign.optString("id") }
+                                    if (campaignIndex >= 0) campaigns[campaignIndex] = JSONObject(campaign.toString())
+                                    persistCampaigns()
+                                })
+                                Text(step.optString("label"), modifier = Modifier.weight(1f), fontSize = 13.sp)
+                            }
+                        }
+                        TextButton(onClick = {
+                            campaigns.removeAll { it.optString("id") == campaign.optString("id") }
+                            persistCampaigns()
+                            status = "Campaña eliminada del registro local."
+                        }) { Text("Eliminar campaña") }
                     }
                 }
             }
