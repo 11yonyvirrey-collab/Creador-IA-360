@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Equipo", "Logística", "Control", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Equipo", "Logística", "Control", "Calidad", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -390,6 +390,7 @@ fun VideoCreatorApp() {
                         "Equipo" -> ProductionTeamCoordinationScreen(context)
                         "Logística" -> ProductionLogisticsScreen(context)
                         "Control" -> ProductionControlDashboardScreen(context) { selectedSection = it }
+                        "Calidad" -> ProductionQualityReviewScreen(context)
                         "Radar" -> RadarScreen()
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
@@ -5477,4 +5478,181 @@ private fun ProductionControlDashboardScreen(context: Context, onNavigate: (Stri
     }
     OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("↻ Actualizar resumen") }
     Text("Panel de consulta local: reúne registros guardados en este dispositivo. No calcula un porcentaje real de producción, no sincroniza equipos externos ni confirma permisos, reservas, asistencia o publicaciones.", color = Color(0xFF8A4B00), fontSize = 11.sp)
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProductionQualityReviewScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val storageKey = "production_quality_reviews_v1"
+    val categories = listOf("Imagen", "Sonido", "Diálogo", "Continuidad", "Actuación", "Edición", "Efectos visuales", "Color", "Formato / exportación", "Otro")
+    val priorities = listOf("Baja", "Media", "Alta", "Crítica")
+    val statuses = listOf("Pendiente", "En revisión", "Corrección solicitada", "Aprobado", "Descartado")
+    val records = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString(storageKey, "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    fun persist() {
+        val array = JSONArray()
+        records.forEach { array.put(it) }
+        prefs.edit().putString(storageKey, array.toString()).apply()
+    }
+    var project by remember { mutableStateOf("") }
+    var episode by remember { mutableStateOf("") }
+    var scene by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf(categories.first()) }
+    var title by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var priority by remember { mutableStateOf("Media") }
+    var status by remember { mutableStateOf("Pendiente") }
+    var assignedTo by remember { mutableStateOf("") }
+    var dueDate by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("Todos") }
+    var showEditor by remember { mutableStateOf(false) }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var categoryMenu by remember { mutableStateOf(false) }
+    var priorityMenu by remember { mutableStateOf(false) }
+    var statusMenu by remember { mutableStateOf(false) }
+    var filterMenu by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("Registra observaciones audiovisuales y controla su resolución antes de aprobar una escena.") }
+
+    fun clearForm() {
+        project = ""; episode = ""; scene = ""; category = categories.first()
+        title = ""; description = ""; priority = "Media"; status = "Pendiente"
+        assignedTo = ""; dueDate = ""; notes = ""; editingId = null
+    }
+    fun editRecord(item: JSONObject) {
+        editingId = item.optString("id")
+        project = item.optString("project"); episode = item.optString("episode")
+        scene = item.optString("scene"); category = item.optString("category", categories.first())
+        title = item.optString("title"); description = item.optString("description")
+        priority = item.optString("priority", "Media"); status = item.optString("status", "Pendiente")
+        assignedTo = item.optString("assignedTo"); dueDate = item.optString("dueDate")
+        notes = item.optString("notes"); showEditor = true
+    }
+    val visible = records.filter { filter == "Todos" || it.optString("status") == filter }
+        .sortedWith(compareBy<JSONObject> { priorities.indexOf(it.optString("priority")).let { index -> if (index < 0) 99 else index } }.thenBy { it.optString("dueDate").ifBlank { "9999-99-99" } })
+    val openCount = records.count { it.optString("status") in listOf("Pendiente", "En revisión", "Corrección solicitada") }
+    val criticalCount = records.count { it.optString("priority") == "Crítica" && it.optString("status") != "Aprobado" && it.optString("status") != "Descartado" }
+    val approvedCount = records.count { it.optString("status") == "Aprobado" }
+
+    ModuleHeader("🎞️ Centro de calidad y revisión audiovisual", "Registra observaciones de imagen, sonido, diálogos, continuidad y edición; asigna correcciones y documenta aprobaciones.")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Card(Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+            Column(Modifier.padding(11.dp)) {
+                Text("Abiertas", fontSize = 11.sp, color = Color.Gray)
+                Text(openCount.toString(), fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Card(Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+            Column(Modifier.padding(11.dp)) {
+                Text("Críticas", fontSize = 11.sp, color = Color.Gray)
+                Text(criticalCount.toString(), fontSize = 23.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB3261E))
+            }
+        }
+        Card(Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+            Column(Modifier.padding(11.dp)) {
+                Text("Aprobadas", fontSize = 11.sp, color = Color.Gray)
+                Text(approvedCount.toString(), fontSize = 23.sp, fontWeight = FontWeight.Bold, color = Purple)
+            }
+        }
+    }
+    Button(onClick = { clearForm(); showEditor = true }, modifier = Modifier.fillMaxWidth()) { Text("＋ Registrar observación") }
+    Box {
+        OutlinedButton(onClick = { filterMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Mostrar: $filter") }
+        DropdownMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }) {
+            (listOf("Todos") + statuses).forEach { value ->
+                DropdownMenuItem(text = { Text(value) }, onClick = { filter = value; filterMenu = false })
+            }
+        }
+    }
+    if (visible.isEmpty()) Text("No hay observaciones para este filtro.", color = Color.Gray, fontSize = 13.sp)
+    visible.forEach { item ->
+        Card(shape = RoundedCornerShape(15.dp)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(item.optString("title"), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(item.optString("category") + " · Prioridad " + item.optString("priority") + " · " + item.optString("status"), color = Purple, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                if (item.optString("project").isNotBlank()) Text("Proyecto: " + item.optString("project"), fontSize = 12.sp)
+                if (item.optString("episode").isNotBlank() || item.optString("scene").isNotBlank()) Text("Episodio: " + item.optString("episode") + " · Escena: " + item.optString("scene"), fontSize = 12.sp)
+                if (item.optString("description").isNotBlank()) Text(item.optString("description"), fontSize = 13.sp)
+                if (item.optString("assignedTo").isNotBlank()) Text("Responsable: " + item.optString("assignedTo"), fontSize = 12.sp)
+                if (item.optString("dueDate").isNotBlank()) Text("Fecha objetivo: " + item.optString("dueDate"), fontSize = 12.sp)
+                if (item.optString("notes").isNotBlank()) Text("Notas: " + item.optString("notes"), fontSize = 12.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { editRecord(item) }, modifier = Modifier.weight(1f)) { Text("Editar") }
+                    TextButton(onClick = {
+                        records.removeAll { it.optString("id") == item.optString("id") }
+                        persist()
+                        message = "Observación eliminada."
+                    }, modifier = Modifier.weight(1f)) { Text("Eliminar") }
+                }
+            }
+        }
+    }
+    Text(message, color = Purple, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    if (showEditor) {
+        AlertDialog(
+            onDismissRequest = { showEditor = false },
+            title = { Text(if (editingId == null) "Nueva observación" else "Editar observación") },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(project, { project = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Proyecto") }, singleLine = true)
+                    OutlinedTextField(title, { title = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Título del hallazgo") }, singleLine = true)
+                    Box {
+                        OutlinedButton(onClick = { categoryMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Área: $category") }
+                        DropdownMenu(expanded = categoryMenu, onDismissRequest = { categoryMenu = false }) {
+                            categories.forEach { value -> DropdownMenuItem(text = { Text(value) }, onClick = { category = value; categoryMenu = false }) }
+                        }
+                    }
+                    OutlinedTextField(episode, { episode = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Episodio / capítulo") }, singleLine = true)
+                    OutlinedTextField(scene, { scene = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Escena / toma / minuto") }, singleLine = true)
+                    OutlinedTextField(description, { description = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Descripción del problema o revisión") }, minLines = 3)
+                    Box {
+                        OutlinedButton(onClick = { priorityMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Prioridad: $priority") }
+                        DropdownMenu(expanded = priorityMenu, onDismissRequest = { priorityMenu = false }) {
+                            priorities.forEach { value -> DropdownMenuItem(text = { Text(value) }, onClick = { priority = value; priorityMenu = false }) }
+                        }
+                    }
+                    Box {
+                        OutlinedButton(onClick = { statusMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Estado: $status") }
+                        DropdownMenu(expanded = statusMenu, onDismissRequest = { statusMenu = false }) {
+                            statuses.forEach { value -> DropdownMenuItem(text = { Text(value) }, onClick = { status = value; statusMenu = false }) }
+                        }
+                    }
+                    OutlinedTextField(assignedTo, { assignedTo = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Responsable de revisión / corrección") }, singleLine = true)
+                    OutlinedTextField(dueDate, { dueDate = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fecha objetivo (AAAA-MM-DD, opcional)") }, singleLine = true)
+                    OutlinedTextField(notes, { notes = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Notas de revisión y aprobación") }, minLines = 2)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val validDate = dueDate.isBlank() || runCatching { java.time.LocalDate.parse(dueDate.trim()) }.isSuccess
+                    if (title.isBlank()) message = "Escribe un título para la observación."
+                    else if (!validDate) message = "La fecha debe existir y usar el formato AAAA-MM-DD."
+                    else {
+                        val id = editingId ?: java.util.UUID.randomUUID().toString()
+                        val record = JSONObject().put("id", id).put("project", project.trim())
+                            .put("episode", episode.trim()).put("scene", scene.trim()).put("category", category)
+                            .put("title", title.trim()).put("description", description.trim())
+                            .put("priority", priority).put("status", status).put("assignedTo", assignedTo.trim())
+                            .put("dueDate", dueDate.trim()).put("notes", notes.trim()).put("updatedAt", System.currentTimeMillis())
+                        val index = records.indexOfFirst { it.optString("id") == id }
+                        if (index >= 0) records[index] = record else records.add(record)
+                        persist()
+                        message = if (editingId == null) "Observación guardada en este dispositivo." else "Observación actualizada."
+                        clearForm()
+                        showEditor = false
+                    }
+                }) { Text("Guardar") }
+            },
+            dismissButton = { TextButton(onClick = { showEditor = false; clearForm() }) { Text("Cancelar") } }
+        )
+    }
+    Text("Este centro es un registro manual de revisión: no analiza archivos audiovisuales automáticamente, no detecta defectos por IA ni certifica calidad técnica o derechos de publicación.", color = Color(0xFF8A4B00), fontSize = 11.sp)
 }
