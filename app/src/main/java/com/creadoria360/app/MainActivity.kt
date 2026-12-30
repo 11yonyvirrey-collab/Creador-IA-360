@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Equipo", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Equipo", "Logística", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -388,6 +388,7 @@ fun VideoCreatorApp() {
                         "Rodaje" -> ProductionShootingPlannerScreen(context)
                         "Llamados" -> ProductionCallSheetScreen(context)
                         "Equipo" -> ProductionTeamCoordinationScreen(context)
+                        "Logística" -> ProductionLogisticsScreen(context)
                         "Radar" -> RadarScreen()
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
@@ -5215,4 +5216,166 @@ private fun SponsorshipCampaignsScreen(context: Context) {
         }
     }
     Text("Este centro organiza acuerdos y fechas; no envía publicaciones, facturas ni recordatorios externos automáticamente.", color = Color(0xFF8A4B00), fontSize = 12.sp)
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProductionLogisticsScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val storageKey = "production_logistics_records_v1"
+    val types = listOf("Permiso", "Localización", "Transporte", "Equipo técnico", "Seguridad", "Hospedaje", "Alimentación", "Otro")
+    val statuses = listOf("Pendiente", "En gestión", "Confirmado", "No requerido", "Cancelado")
+    val records = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString(storageKey, "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    fun persist() {
+        val array = JSONArray()
+        records.forEach { array.put(it) }
+        prefs.edit().putString(storageKey, array.toString()).apply()
+    }
+    var project by remember { mutableStateOf("") }
+    var date by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf(types.first()) }
+    var title by remember { mutableStateOf("") }
+    var location by remember { mutableStateOf("") }
+    var responsible by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf(statuses.first()) }
+    var cost by remember { mutableStateOf("") }
+    var provider by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("Todos") }
+    var showEditor by remember { mutableStateOf(false) }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var typeMenu by remember { mutableStateOf(false) }
+    var statusMenu by remember { mutableStateOf(false) }
+    var filterMenu by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("Registra permisos, espacios y necesidades logísticas de cada producción.") }
+
+    fun clearForm() {
+        project = ""; date = ""; type = types.first(); title = ""; location = ""
+        responsible = ""; status = statuses.first(); cost = ""; provider = ""; notes = ""
+        editingId = null
+    }
+    fun editRecord(item: JSONObject) {
+        editingId = item.optString("id")
+        project = item.optString("project"); date = item.optString("date")
+        type = item.optString("type", types.first()); title = item.optString("title")
+        location = item.optString("location"); responsible = item.optString("responsible")
+        status = item.optString("status", statuses.first()); cost = item.optString("cost", "")
+        provider = item.optString("provider"); notes = item.optString("notes")
+        showEditor = true
+    }
+    val visible = records.filter { filter == "Todos" || it.optString("status") == filter }
+        .sortedWith(compareBy<JSONObject> { it.optString("date").ifBlank { "9999-99-99" } }.thenBy { it.optString("title") })
+    val confirmedCost = records.filter { it.optString("status") == "Confirmado" }.sumOf { it.optDouble("cost", 0.0).coerceAtLeast(0.0) }
+    val pendingCount = records.count { it.optString("status") in listOf("Pendiente", "En gestión") }
+
+    ModuleHeader("🧭 Centro de permisos, localizaciones y logística", "Organiza autorizaciones, espacios de grabación, transporte, servicios y responsables por proyecto.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text("Resumen operativo", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Registros"); Text(records.size.toString(), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Pendientes / en gestión"); Text(pendingCount.toString(), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Costos marcados confirmados"); Text(String.format(java.util.Locale("es", "MX"), "$%,.2f MXN", confirmedCost), fontWeight = FontWeight.Bold) }
+            Text("Importes y estados capturados manualmente; no representan pagos verificados.", color = Color.Gray, fontSize = 11.sp)
+        }
+    }
+    Button(onClick = { clearForm(); showEditor = true }, modifier = Modifier.fillMaxWidth()) { Text("＋ Agregar necesidad logística") }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.weight(1f)) {
+            OutlinedButton(onClick = { filterMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Filtro: $filter") }
+            DropdownMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }) {
+                (listOf("Todos") + statuses).forEach { value ->
+                    DropdownMenuItem(text = { Text(value) }, onClick = { filter = value; filterMenu = false })
+                }
+            }
+        }
+        OutlinedButton(onClick = { filter = "Todos" }) { Text("Limpiar") }
+    }
+    if (visible.isEmpty()) Text("No hay registros para este filtro.", color = Color.Gray, fontSize = 13.sp)
+    visible.forEach { item ->
+        Card(shape = RoundedCornerShape(15.dp)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(item.optString("title"), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(item.optString("type") + " · " + item.optString("status"), color = Purple, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                if (item.optString("project").isNotBlank()) Text("Proyecto: " + item.optString("project"), fontSize = 12.sp)
+                if (item.optString("date").isNotBlank()) Text("Fecha: " + item.optString("date"), fontSize = 12.sp)
+                if (item.optString("location").isNotBlank()) Text("Lugar / dirección: " + item.optString("location"), fontSize = 12.sp)
+                if (item.optString("responsible").isNotBlank()) Text("Responsable: " + item.optString("responsible"), fontSize = 12.sp)
+                if (item.optString("provider").isNotBlank()) Text("Proveedor / contacto: " + item.optString("provider"), fontSize = 12.sp)
+                if (item.optString("cost").isNotBlank()) Text("Costo estimado o registrado: " + String.format(java.util.Locale("es", "MX"), "$%,.2f MXN", item.optDouble("cost", 0.0)), fontSize = 12.sp)
+                if (item.optString("notes").isNotBlank()) Text("Notas: " + item.optString("notes"), fontSize = 12.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { editRecord(item) }, modifier = Modifier.weight(1f)) { Text("Editar") }
+                    TextButton(onClick = {
+                        records.removeAll { it.optString("id") == item.optString("id") }
+                        persist()
+                        message = "Registro eliminado."
+                    }, modifier = Modifier.weight(1f)) { Text("Eliminar") }
+                }
+            }
+        }
+    }
+    Text(message, color = Purple, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+    if (showEditor) {
+        AlertDialog(
+            onDismissRequest = { showEditor = false },
+            title = { Text(if (editingId == null) "Nuevo registro logístico" else "Editar registro logístico") },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(project, { project = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Proyecto") }, singleLine = true)
+                    OutlinedTextField(title, { title = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Concepto / necesidad") }, singleLine = true)
+                    Box {
+                        OutlinedButton(onClick = { typeMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Tipo: $type") }
+                        DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
+                            types.forEach { value -> DropdownMenuItem(text = { Text(value) }, onClick = { type = value; typeMenu = false }) }
+                        }
+                    }
+                    OutlinedTextField(date, { date = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fecha (AAAA-MM-DD, opcional)") }, singleLine = true)
+                    OutlinedTextField(location, { location = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Lugar / dirección") })
+                    OutlinedTextField(responsible, { responsible = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Responsable") }, singleLine = true)
+                    Box {
+                        OutlinedButton(onClick = { statusMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Estado: $status") }
+                        DropdownMenu(expanded = statusMenu, onDismissRequest = { statusMenu = false }) {
+                            statuses.forEach { value -> DropdownMenuItem(text = { Text(value) }, onClick = { status = value; statusMenu = false }) }
+                        }
+                    }
+                    OutlinedTextField(cost, { cost = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Costo en MXN (opcional)") }, singleLine = true)
+                    OutlinedTextField(provider, { provider = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Proveedor / contacto") })
+                    OutlinedTextField(notes, { notes = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Notas y requisitos") }, minLines = 2)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val parsedCost = if (cost.isBlank()) null else cost.trim().replace(",", ".").toDoubleOrNull()
+                    val validDate = date.isBlank() || runCatching { java.time.LocalDate.parse(date.trim()) }.isSuccess
+                    if (title.isBlank()) message = "Escribe el concepto o necesidad."
+                    else if (!validDate) message = "La fecha debe existir y usar AAAA-MM-DD."
+                    else if (cost.isNotBlank() && (parsedCost == null || !parsedCost.isFinite() || parsedCost < 0.0)) message = "El costo debe ser un número válido igual o mayor que cero."
+                    else {
+                        val id = editingId ?: java.util.UUID.randomUUID().toString()
+                        val record = JSONObject().put("id", id).put("project", project.trim()).put("date", date.trim())
+                            .put("type", type).put("title", title.trim()).put("location", location.trim())
+                            .put("responsible", responsible.trim()).put("status", status)
+                            .put("cost", parsedCost ?: JSONObject.NULL).put("provider", provider.trim())
+                            .put("notes", notes.trim()).put("updatedAt", System.currentTimeMillis())
+                        val index = records.indexOfFirst { it.optString("id") == id }
+                        if (index >= 0) records[index] = record else records.add(record)
+                        persist()
+                        message = if (editingId == null) "Registro logístico guardado en este dispositivo." else "Registro logístico actualizado."
+                        clearForm()
+                        showEditor = false
+                    }
+                }) { Text("Guardar") }
+            },
+            dismissButton = { TextButton(onClick = { showEditor = false; clearForm() }) { Text("Cancelar") } }
+        )
+    }
+    Text("Seguimiento interno manual: este módulo no solicita ni valida permisos oficiales, no reserva locaciones, no contrata proveedores ni confirma disponibilidad, transporte, seguridad o servicios.", color = Color(0xFF8A4B00), fontSize = 11.sp)
 }
