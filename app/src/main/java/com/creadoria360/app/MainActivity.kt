@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Equipo", "Logística", "Control", "Calidad", "Entregas", "Biblioteca", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Equipo", "Logística", "Control", "Calidad", "Entregas", "Biblioteca", "Doblaje", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -393,6 +393,7 @@ fun VideoCreatorApp() {
                         "Calidad" -> ProductionQualityReviewScreen(context)
                         "Entregas" -> ProductionDeliveryCenterScreen(context)
                         "Biblioteca" -> ProductionAssetLibraryScreen(context)
+                        "Doblaje" -> ProductionDubbingStudioScreen(context)
                         "Radar" -> RadarScreen()
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
@@ -5981,6 +5982,156 @@ private fun ProductionAssetLibraryScreen(context: Context) {
                         val index = records.indexOfFirst { it.optString("id") == id }
                         if (index >= 0) records[index] = record else records.add(record)
                         persist(); message = if (editingId == null) "Recurso agregado." else "Recurso actualizado."
+                        showEditor = false; clearForm()
+                    }
+                }) { Text("Guardar") }
+            },
+            dismissButton = { TextButton(onClick = { showEditor = false; clearForm() }) { Text("Cancelar") } }
+        )
+    }
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProductionDubbingStudioScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val storageKey = "production_dubbing_lines_v1"
+    val lineTypes = listOf("Diálogo", "Narración", "Voz en off", "Anuncio", "Efecto vocal", "Otro")
+    val statuses = listOf("Por grabar", "Grabando", "Grabado", "Por revisar", "Aprobado", "Repetir toma")
+    val records = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString(storageKey, "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var showEditor by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var statusFilter by remember { mutableStateOf("Todos") }
+    var project by remember { mutableStateOf("") }
+    var episode by remember { mutableStateOf("") }
+    var scene by remember { mutableStateOf("") }
+    var character by remember { mutableStateOf("") }
+    var voice by remember { mutableStateOf("") }
+    var language by remember { mutableStateOf("Español") }
+    var lineType by remember { mutableStateOf(lineTypes.first()) }
+    var dialogue by remember { mutableStateOf("") }
+    var take by remember { mutableStateOf("1") }
+    var timecode by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf(statuses.first()) }
+    var notes by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    fun persist() {
+        val array = JSONArray()
+        records.forEach { array.put(it) }
+        prefs.edit().putString(storageKey, array.toString()).apply()
+    }
+    fun clearForm() {
+        editingId = null; project = ""; episode = ""; scene = ""; character = ""; voice = ""
+        language = "Español"; lineType = lineTypes.first(); dialogue = ""; take = "1"
+        timecode = ""; status = statuses.first(); notes = ""
+    }
+    val filtered = records.filter { item ->
+        (statusFilter == "Todos" || item.optString("status") == statusFilter) &&
+            (query.isBlank() || listOf("project", "episode", "scene", "character", "voice", "language", "dialogue", "notes")
+                .any { item.optString(it).contains(query.trim(), ignoreCase = true) })
+    }.sortedWith(compareBy<JSONObject> { it.optString("project") }.thenBy { it.optString("episode") }.thenBy { it.optString("scene") })
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Doblaje, voces y diálogos", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink)
+        Text("Organiza el trabajo de voz por proyecto, episodio, escena y personaje.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Card(modifier = Modifier.weight(1f)) { Column(Modifier.padding(10.dp)) { Text("Líneas"); Text(records.size.toString(), fontSize = 22.sp, fontWeight = FontWeight.Bold) } }
+            Card(modifier = Modifier.weight(1f)) { Column(Modifier.padding(10.dp)) { Text("Pendientes"); Text(records.count { it.optString("status") == "Por grabar" || it.optString("status") == "Repetir toma" }.toString(), fontSize = 22.sp, fontWeight = FontWeight.Bold) } }
+            Card(modifier = Modifier.weight(1f)) { Column(Modifier.padding(10.dp)) { Text("Aprobadas"); Text(records.count { it.optString("status") == "Aprobado" }.toString(), fontSize = 22.sp, fontWeight = FontWeight.Bold) } }
+        }
+        Button(onClick = { clearForm(); showEditor = true }, modifier = Modifier.fillMaxWidth()) { Text("Agregar diálogo o toma") }
+        OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Buscar personaje, escena, voz o diálogo") }, singleLine = true)
+        var filterExpanded by remember { mutableStateOf(false) }
+        ExposedDropdownMenuBox(expanded = filterExpanded, onExpandedChange = { filterExpanded = !filterExpanded }) {
+            OutlinedTextField(statusFilter, {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(), label = { Text("Filtrar por estado") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(filterExpanded) })
+            ExposedDropdownMenu(expanded = filterExpanded, onDismissRequest = { filterExpanded = false }) {
+                (listOf("Todos") + statuses).forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { statusFilter = option; filterExpanded = false }) }
+            }
+        }
+        if (filtered.isEmpty()) Text("No hay líneas registradas para este filtro.", color = Color.Gray)
+        filtered.forEach { item ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(item.optString("character").ifBlank { "Voz / personaje sin asignar" }, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("${item.optString("project").ifBlank { "Proyecto general" }} · Episodio ${item.optString("episode").ifBlank { "—" }} · Escena ${item.optString("scene").ifBlank { "—" }}", fontSize = 12.sp)
+                    Text("${item.optString("lineType")} · ${item.optString("language")} · Voz: ${item.optString("voice").ifBlank { "Por asignar" }}", color = Purple, fontSize = 12.sp)
+                    Text(item.optString("dialogue"), fontSize = 14.sp)
+                    Text("Toma ${item.optString("take")} · TC ${item.optString("timecode").ifBlank { "No indicado" }} · ${item.optString("status")}", fontSize = 12.sp)
+                    if (item.optString("notes").isNotBlank()) Text(item.optString("notes"), fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            editingId = item.optString("id"); project = item.optString("project")
+                            episode = item.optString("episode"); scene = item.optString("scene")
+                            character = item.optString("character"); voice = item.optString("voice")
+                            language = item.optString("language").ifBlank { "Español" }
+                            lineType = item.optString("lineType").ifBlank { lineTypes.first() }
+                            dialogue = item.optString("dialogue"); take = item.optString("take").ifBlank { "1" }
+                            timecode = item.optString("timecode"); status = item.optString("status").ifBlank { statuses.first() }
+                            notes = item.optString("notes"); showEditor = true
+                        }) { Text("Editar") }
+                        TextButton(onClick = { records.remove(item); persist(); message = "Registro eliminado." }) { Text("Eliminar", color = Color(0xFFB3261E)) }
+                    }
+                }
+            }
+        }
+        if (message.isNotBlank()) Text(message, color = Purple)
+        Text("Seguimiento manual: no graba audio, genera voces, sincroniza labios ni analiza automáticamente la interpretación o la mezcla.", color = Color(0xFF8A4B00), fontSize = 11.sp)
+    }
+    if (showEditor) {
+        AlertDialog(
+            onDismissRequest = { showEditor = false; clearForm() },
+            title = { Text(if (editingId == null) "Nueva línea de voz" else "Editar línea de voz") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(project, { project = it }, label = { Text("Proyecto") }, singleLine = true)
+                    OutlinedTextField(episode, { episode = it }, label = { Text("Episodio") }, singleLine = true)
+                    OutlinedTextField(scene, { scene = it }, label = { Text("Escena") }, singleLine = true)
+                    OutlinedTextField(character, { character = it }, label = { Text("Personaje") }, singleLine = true)
+                    OutlinedTextField(voice, { voice = it }, label = { Text("Actor / voz asignada") }, singleLine = true)
+                    OutlinedTextField(language, { language = it }, label = { Text("Idioma / variante") }, singleLine = true)
+                    var lineTypeExpanded by remember { mutableStateOf(false) }
+                    ExposedDropdownMenuBox(expanded = lineTypeExpanded, onExpandedChange = { lineTypeExpanded = !lineTypeExpanded }) {
+                        OutlinedTextField(lineType, {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(), label = { Text("Tipo de línea") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(lineTypeExpanded) })
+                        ExposedDropdownMenu(expanded = lineTypeExpanded, onDismissRequest = { lineTypeExpanded = false }) {
+                            lineTypes.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { lineType = option; lineTypeExpanded = false }) }
+                        }
+                    }
+                    OutlinedTextField(dialogue, { dialogue = it }, label = { Text("Texto del diálogo / guion de voz *") }, minLines = 3)
+                    OutlinedTextField(take, { take = it }, label = { Text("Número de toma") }, singleLine = true)
+                    OutlinedTextField(timecode, { timecode = it }, label = { Text("Código de tiempo / referencia") }, singleLine = true)
+                    var statusExpanded by remember { mutableStateOf(false) }
+                    ExposedDropdownMenuBox(expanded = statusExpanded, onExpandedChange = { statusExpanded = !statusExpanded }) {
+                        OutlinedTextField(status, {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(), label = { Text("Estado") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(statusExpanded) })
+                        ExposedDropdownMenu(expanded = statusExpanded, onDismissRequest = { statusExpanded = false }) {
+                            statuses.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { status = option; statusExpanded = false }) }
+                        }
+                    }
+                    OutlinedTextField(notes, { notes = it }, label = { Text("Notas de dirección / pronunciación / sincronía") }, minLines = 2)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val takeNumber = take.trim().toIntOrNull()
+                    if (dialogue.isBlank()) message = "Escribe el texto del diálogo o la línea de voz."
+                    else if (takeNumber == null || takeNumber < 1) message = "El número de toma debe ser un entero mayor que cero."
+                    else {
+                        val id = editingId ?: java.util.UUID.randomUUID().toString()
+                        val record = JSONObject().put("id", id).put("project", project.trim())
+                            .put("episode", episode.trim()).put("scene", scene.trim()).put("character", character.trim())
+                            .put("voice", voice.trim()).put("language", language.trim()).put("lineType", lineType)
+                            .put("dialogue", dialogue.trim()).put("take", takeNumber).put("timecode", timecode.trim())
+                            .put("status", status).put("notes", notes.trim()).put("updatedAt", System.currentTimeMillis())
+                        val index = records.indexOfFirst { it.optString("id") == id }
+                        if (index >= 0) records[index] = record else records.add(record)
+                        persist(); message = if (editingId == null) "Línea de voz guardada." else "Línea de voz actualizada."
                         showEditor = false; clearForm()
                     }
                 }) { Text("Guardar") }
