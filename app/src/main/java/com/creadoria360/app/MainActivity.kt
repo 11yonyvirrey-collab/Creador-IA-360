@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Equipo", "Logística", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Equipo", "Logística", "Control", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -389,6 +389,7 @@ fun VideoCreatorApp() {
                         "Llamados" -> ProductionCallSheetScreen(context)
                         "Equipo" -> ProductionTeamCoordinationScreen(context)
                         "Logística" -> ProductionLogisticsScreen(context)
+                        "Control" -> ProductionControlDashboardScreen(context) { selectedSection = it }
                         "Radar" -> RadarScreen()
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
@@ -5378,4 +5379,102 @@ private fun ProductionLogisticsScreen(context: Context) {
         )
     }
     Text("Seguimiento interno manual: este módulo no solicita ni valida permisos oficiales, no reserva locaciones, no contrata proveedores ni confirma disponibilidad, transporte, seguridad o servicios.", color = Color(0xFF8A4B00), fontSize = 11.sp)
+}
+
+
+@Composable
+private fun ProductionControlDashboardScreen(context: Context, onNavigate: (String) -> Unit) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val sources = listOf(
+        "Guiones" to "production_scripts_v1",
+        "Storyboard" to "production_storyboard_shots_v1",
+        "Dirección" to "production_direction_items_v1",
+        "Rodaje" to "production_shooting_days_v1",
+        "Llamados" to "production_call_sheets_v1",
+        "Equipo" to "production_team_assignments_v1",
+        "Logística" to "production_logistics_records_v1",
+        "Tareas" to "production_tasks_v1"
+    )
+    fun readRecords(key: String): List<JSONObject> = runCatching {
+        val array = JSONArray(prefs.getString(key, "[]") ?: "[]")
+        buildList { for (i in 0 until array.length()) array.optJSONObject(i)?.let { add(JSONObject(it.toString())) } }
+    }.getOrDefault(emptyList())
+    val moduleRecords = remember {
+        sources.associate { (name, key) -> name to readRecords(key) }
+    }
+    val all = moduleRecords.values.flatten()
+    val total = all.size
+    val pending = all.count { item ->
+        item.optString("status") in listOf("Pendiente", "En gestión", "Planificada", "Borrador", "En preparación", "Por confirmar", "Asignado", "En curso", "Listo para enviar")
+    }
+    val completed = all.count { item ->
+        item.optString("status") in listOf("Completado", "Completada", "Confirmado", "Aprobado", "Aprobada", "Cerrado", "Cerrada")
+    }
+    val projects = all.map { it.optString("project").trim() }.filter { it.isNotBlank() }.distinct().sorted()
+    val projectsSummary = projects.map { project ->
+        val entries = all.filter { it.optString("project").trim().equals(project, ignoreCase = true) }
+        Triple(project, entries.size, entries.count { it.optString("status") in listOf("Pendiente", "En gestión", "Planificada", "Borrador", "En preparación", "Por confirmar", "Asignado", "En curso", "Listo para enviar") })
+    }.sortedByDescending { it.second }
+    var refresh by remember { mutableIntStateOf(0) }
+    val updated = remember(refresh) {
+        sources.associate { (name, key) -> name to readRecords(key) }
+    }
+    val currentAll = updated.values.flatten()
+    val currentProjects = currentAll.map { it.optString("project").trim() }.filter { it.isNotBlank() }.distinct().sorted()
+    val currentPending = currentAll.count { it.optString("status") in listOf("Pendiente", "En gestión", "Planificada", "Borrador", "En preparación", "Por confirmar", "Asignado", "En curso", "Listo para enviar") }
+    val currentCompleted = currentAll.count { it.optString("status") in listOf("Completado", "Completada", "Confirmado", "Aprobado", "Aprobada", "Cerrado", "Cerrada") }
+
+    ModuleHeader("🎬 Centro de control de producción", "Vista general de guiones, storyboard, tareas, rodaje, equipo y logística. Consulta los registros locales de tus módulos.")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Card(Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+            Column(Modifier.padding(12.dp)) {
+                Text("Registros", fontSize = 12.sp, color = Color.Gray)
+                Text(currentAll.size.toString(), fontWeight = FontWeight.Bold, fontSize = 24.sp)
+            }
+        }
+        Card(Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+            Column(Modifier.padding(12.dp)) {
+                Text("Pendientes", fontSize = 12.sp, color = Color.Gray)
+                Text(currentPending.toString(), fontWeight = FontWeight.Bold, fontSize = 24.sp, color = Color(0xFF9A5A00))
+            }
+        }
+        Card(Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+            Column(Modifier.padding(12.dp)) {
+                Text("Cerrados", fontSize = 12.sp, color = Color.Gray)
+                Text(currentCompleted.toString(), fontWeight = FontWeight.Bold, fontSize = 24.sp, color = Purple)
+            }
+        }
+    }
+    Card(shape = RoundedCornerShape(15.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text("Actividad por módulo", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            updated.forEach { (name, items) ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(name, fontSize = 13.sp)
+                    Text(items.size.toString(), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+            }
+            Text("Los totales cuentan registros existentes; no equivalen a tareas terminadas ni a avance porcentual certificado.", color = Color.Gray, fontSize = 11.sp)
+        }
+    }
+    Text("Proyectos con actividad", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+    if (currentProjects.isEmpty()) Text("Aún no hay registros vinculados a proyectos en estos módulos.", color = Color.Gray, fontSize = 13.sp)
+    currentProjects.forEach { project ->
+        val entries = currentAll.filter { it.optString("project").trim().equals(project, ignoreCase = true) }
+        val open = entries.count { it.optString("status") !in listOf("Completado", "Completada", "Confirmado", "Aprobado", "Aprobada", "Cerrado", "Cerrada", "Cancelado", "Cancelada", "No requerido") }
+        Card(shape = RoundedCornerShape(13.dp)) {
+            Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(project, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text("${entries.size} registro(s) · ${open} abierto(s)", color = Purple, fontSize = 12.sp)
+                val byModule = updated.filter { (_, items) -> items.any { it.optString("project").trim().equals(project, ignoreCase = true) } }.keys
+                Text("Módulos: " + byModule.joinToString(", "), fontSize = 11.sp, color = Color.Gray)
+            }
+        }
+    }
+    Text("Accesos rápidos", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+    listOf("Guiones", "Storyboard", "Dirección", "Rodaje", "Llamados", "Equipo", "Logística", "Tareas").forEach { section ->
+        OutlinedButton(onClick = { onNavigate(section) }, modifier = Modifier.fillMaxWidth()) { Text("Abrir $section") }
+    }
+    OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("↻ Actualizar resumen") }
+    Text("Panel de consulta local: reúne registros guardados en este dispositivo. No calcula un porcentaje real de producción, no sincroniza equipos externos ni confirma permisos, reservas, asistencia o publicaciones.", color = Color(0xFF8A4B00), fontSize = 11.sp)
 }
