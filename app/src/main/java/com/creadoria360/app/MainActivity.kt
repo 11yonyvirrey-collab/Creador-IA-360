@@ -1533,6 +1533,67 @@ private fun PublishScreen(context: Context) {
     val workTaskProjectOptions = remember(independentProductions.size) {
         (listOf("General / sin asignar") + independentProductions.map { it.optString("title").trim() }.filter { it.isNotBlank() }).distinct()
     }
+    val dashboardOpenTasks = workTasks.count { it.optString("status") != "Terminada" }
+    val dashboardBlockedTasks = workTasks.count { it.optString("status") == "Bloqueada" }
+    val dashboardCompletedTasks = workTasks.count { it.optString("status") == "Terminada" }
+    val dashboardPublishedPieces = contentPipeline.count { it.optString("stage") == "Publicado" }
+    val dashboardPendingPieces = contentPipeline.count { it.optString("stage") != "Publicado" }
+    val dashboardPublishedPosts = queue.count { it.optString("status").startsWith("Publicada") }
+    val dashboardPendingPosts = queue.count { !it.optString("status").startsWith("Publicada") }
+    val dashboardStepTotal = campaigns.sumOf { campaign ->
+        val steps = campaign.optJSONArray("steps") ?: JSONArray()
+        steps.length()
+    }
+    val dashboardStepDone = campaigns.sumOf { campaign ->
+        val steps = campaign.optJSONArray("steps") ?: JSONArray()
+        (0 until steps.length()).count { steps.optJSONObject(it)?.optBoolean("done", false) == true }
+    }
+    val dashboardViews = campaignMetrics.sumOf { it.optLong("views", 0L) }
+    val dashboardInteractions = campaignMetrics.sumOf { it.optLong("interactions", 0L) }
+    val dashboardClicks = campaignMetrics.sumOf { it.optLong("clicks", 0L) }
+    val dashboardOverdue = workTasks.count { it.optString("status") != "Terminada" && it.optString("dueDate").matches(Regex("\\d{4}-\\d{2}-\\d{2}")) && it.optString("dueDate") < todayForTasks } +
+        contentPipeline.count { it.optString("stage") != "Publicado" && it.optString("dueDate").matches(Regex("\\d{4}-\\d{2}-\\d{2}")) && it.optString("dueDate") < todayForTasks }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("📊 Panel de control general", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+            Text("Resumen de producción, campañas, contenido y rendimiento registrado. Los indicadores se calculan con los datos guardados en el dispositivo.", fontSize = 12.sp, color = Color.Gray)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(independentProductions.size.toString(), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text("Películas y series", fontSize = 10.sp, color = Color.Gray)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(campaigns.size.toString(), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text("Campañas", fontSize = 10.sp, color = Color.Gray)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(dashboardStepTotal == 0 ? "0%" : String.format(java.util.Locale.US, "%.0f%%", dashboardStepDone.toDouble() * 100.0 / dashboardStepTotal.toDouble()), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text("Avance campañas", fontSize = 10.sp, color = Color.Gray)
+                }
+            }
+            Divider()
+            Text("Estado operativo", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Tareas abiertas"); Text(dashboardOpenTasks.toString(), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Tareas bloqueadas"); Text(dashboardBlockedTasks.toString(), fontWeight = FontWeight.Bold, color = if (dashboardBlockedTasks > 0) Color(0xFFB3261E) else Color.Unspecified) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Tareas terminadas"); Text(dashboardCompletedTasks.toString(), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Piezas pendientes / publicadas"); Text("$dashboardPendingPieces / $dashboardPublishedPieces", fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Publicaciones pendientes / registradas"); Text("$dashboardPendingPosts / $dashboardPublishedPosts", fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Entregas vencidas"); Text(dashboardOverdue.toString(), fontWeight = FontWeight.Bold, color = if (dashboardOverdue > 0) Color(0xFFB3261E) else Color.Unspecified) }
+            Divider()
+            Text("Rendimiento registrado", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Vistas"); Text(dashboardViews.toString(), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Interacciones"); Text(dashboardInteractions.toString(), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Clics"); Text(dashboardClicks.toString(), fontWeight = FontWeight.Bold) }
+            if (dashboardViews > 0L) {
+                Text("Interacción sobre vistas: " + String.format(java.util.Locale.US, "%.2f%%", dashboardInteractions.toDouble() * 100.0 / dashboardViews.toDouble()), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            } else {
+                Text("Añade mediciones reales en el panel de análisis para calcular el rendimiento.", fontSize = 11.sp, color = Color.Gray)
+            }
+            Divider()
+            Text("Monetización", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text("Sin ingresos verificados registrados. No se estiman ganancias ni se conectan cuentas externas desde este panel.", fontSize = 11.sp, color = Color.Gray)
+        }
+    }
     Card(shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text("Centro de control de producciones", fontWeight = FontWeight.Bold, fontSize = 18.sp)
