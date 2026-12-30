@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -384,6 +384,7 @@ fun VideoCreatorApp() {
                     "Guiones" -> ScriptSceneCenterScreen(context)
                         "Storyboard" -> StoryboardPlanningScreen(context)
                         "Fichas" -> ProductionSceneDossierScreen(context)
+                        "Dirección" -> ProductionDirectionScreen(context)
                         "Radar" -> RadarScreen()
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
@@ -3386,6 +3387,147 @@ private fun ScriptSceneCenterScreen(context: Context) {
 }
 
 
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProductionDirectionScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val storageKey = "production_direction_items_v1"
+    data class DirectionItem(val id: String, val project: String, val episode: String, val scene: String, val department: String, val title: String, val details: String, val assignedTo: String, val priority: String, val status: String, val updatedAt: Long)
+    fun readItems(): List<DirectionItem> = runCatching {
+        val array = JSONArray(prefs.getString(storageKey, "[]") ?: "[]")
+        buildList { for (i in 0 until array.length()) {
+            val o = array.optJSONObject(i) ?: continue
+            add(DirectionItem(o.optString("id"), o.optString("project"), o.optString("episode"), o.optString("scene"), o.optString("department", "Técnica"), o.optString("title"), o.optString("details"), o.optString("assignedTo"), o.optString("priority", "Media"), o.optString("status", "Pendiente"), o.optLong("updatedAt")))
+        } }
+    }.getOrDefault(emptyList())
+    var items by remember { mutableStateOf(readItems()) }
+    var filterDepartment by remember { mutableStateOf("Todos") }
+    var filterStatus by remember { mutableStateOf("Todos") }
+    var showEditor by remember { mutableStateOf(false) }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var project by remember { mutableStateOf(prefs.getString("cine_title", "") ?: "") }
+    var episode by remember { mutableStateOf("") }
+    var scene by remember { mutableStateOf("") }
+    var department by remember { mutableStateOf("Iluminación") }
+    var title by remember { mutableStateOf("") }
+    var details by remember { mutableStateOf("") }
+    var assignedTo by remember { mutableStateOf("") }
+    var priority by remember { mutableStateOf("Media") }
+    var status by remember { mutableStateOf("Pendiente") }
+    var formError by remember { mutableStateOf("") }
+    val departments = listOf("Iluminación", "Sonido", "Localización", "Utilería", "Vestuario", "Maquillaje", "Cámara", "Arte", "Efectos", "Seguridad", "Logística", "Técnica")
+    val statuses = listOf("Pendiente", "En preparación", "Listo")
+    val priorities = listOf("Baja", "Media", "Alta", "Crítica")
+    fun persist(updated: List<DirectionItem>) {
+        val array = JSONArray()
+        updated.forEach { item -> array.put(JSONObject().apply {
+            put("id", item.id); put("project", item.project); put("episode", item.episode); put("scene", item.scene)
+            put("department", item.department); put("title", item.title); put("details", item.details)
+            put("assignedTo", item.assignedTo); put("priority", item.priority); put("status", item.status); put("updatedAt", item.updatedAt)
+        }) }
+        prefs.edit().putString(storageKey, array.toString()).apply()
+        items = updated
+    }
+    fun resetEditor() {
+        editingId = null; project = prefs.getString("cine_title", "") ?: ""; episode = ""; scene = ""; department = "Iluminación"
+        title = ""; details = ""; assignedTo = ""; priority = "Media"; status = "Pendiente"; formError = ""; showEditor = true
+    }
+    fun editItem(item: DirectionItem) {
+        editingId = item.id; project = item.project; episode = item.episode; scene = item.scene; department = item.department
+        title = item.title; details = item.details; assignedTo = item.assignedTo; priority = item.priority; status = item.status
+        formError = ""; showEditor = true
+    }
+    val visible = items.filter { (filterDepartment == "Todos" || it.department == filterDepartment) && (filterStatus == "Todos" || it.status == filterStatus) }
+        .sortedWith(compareBy<DirectionItem> { it.project.lowercase(java.util.Locale.ROOT) }.thenBy { it.episode }.thenBy { it.scene }.thenBy { it.department })
+    val readyCount = items.count { it.status == "Listo" }
+    val pendingCount = items.count { it.status == "Pendiente" }
+    ModuleHeader("🎥 Centro de dirección audiovisual", "Controla las necesidades técnicas y artísticas de cada escena antes del rodaje.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Preparación de producción", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Requisitos: ${items.size} · Pendientes: $pendingCount · Listos: $readyCount", fontSize = 12.sp)
+            Button(onClick = { resetEditor() }, modifier = Modifier.fillMaxWidth()) { Text("＋ Añadir requisito") }
+        }
+    }
+    Text("Departamento", fontWeight = FontWeight.SemiBold)
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        (listOf("Todos") + departments).forEach { option ->
+            FilterChip(selected = filterDepartment == option, onClick = { filterDepartment = option }, label = { Text(option) })
+        }
+    }
+    Text("Estado", fontWeight = FontWeight.SemiBold)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        (listOf("Todos") + statuses).forEach { option ->
+            FilterChip(selected = filterStatus == option, onClick = { filterStatus = option }, label = { Text(option) })
+        }
+    }
+    if (visible.isEmpty()) {
+        Card(shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("No hay requisitos registrados", fontWeight = FontWeight.Bold)
+                Text("Añade necesidades de iluminación, sonido, localización, utilería y otros departamentos.", color = Color.Gray, fontSize = 13.sp)
+            }
+        }
+    }
+    visible.forEach { item ->
+        Card(shape = RoundedCornerShape(15.dp)) {
+            Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(item.title, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("${item.project.ifBlank { "Proyecto sin asignar" }} · Episodio ${item.episode.ifBlank { "—" }} · Escena ${item.scene.ifBlank { "—" }}", color = Purple, fontSize = 12.sp)
+                Text("${item.department} · ${item.status} · Prioridad ${item.priority}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                if (item.assignedTo.isNotBlank()) Text("Responsable: ${item.assignedTo}", fontSize = 12.sp)
+                if (item.details.isNotBlank()) Text(item.details, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { editItem(item) }) { Text("Editar") }
+                    TextButton(onClick = { persist(items.filterNot { it.id == item.id }) }) { Text("Eliminar", color = Color(0xFFB3261E)) }
+                }
+            }
+        }
+    }
+    if (showEditor) AlertDialog(
+        onDismissRequest = { showEditor = false },
+        title = { Text(if (editingId == null) "Nuevo requisito" else "Editar requisito") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(project, { project = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Película / miniserie") }, singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                OutlinedTextField(episode, { episode = it }, modifier = Modifier.weight(1f), label = { Text("Episodio") }, singleLine = true)
+                OutlinedTextField(scene, { scene = it }, modifier = Modifier.weight(1f), label = { Text("Escena") }, singleLine = true)
+            }
+            Text("Departamento", fontWeight = FontWeight.SemiBold)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                departments.chunked(2).forEach { group -> Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    group.forEach { option -> FilterChip(selected = department == option, onClick = { department = option }, label = { Text(option) }) }
+                } }
+            }
+            OutlinedTextField(title, { title = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Requisito *") }, singleLine = true)
+            OutlinedTextField(details, { details = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Detalles / especificaciones") }, minLines = 3)
+            OutlinedTextField(assignedTo, { assignedTo = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Responsable") }, singleLine = true)
+            Text("Prioridad", fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                priorities.forEach { option -> FilterChip(selected = priority == option, onClick = { priority = option }, label = { Text(option) }) }
+            }
+            Text("Estado", fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                statuses.forEach { option -> FilterChip(selected = status == option, onClick = { status = option }, label = { Text(option) }) }
+            }
+            if (formError.isNotBlank()) Text(formError, color = Color(0xFFB3261E), fontSize = 12.sp)
+        } },
+        confirmButton = { Button(onClick = {
+            val cleanTitle = title.trim()
+            if (cleanTitle.isBlank()) formError = "Escribe el requisito que se necesita preparar."
+            else {
+                val now = System.currentTimeMillis()
+                val item = DirectionItem(editingId ?: java.util.UUID.randomUUID().toString(), project.trim(), episode.trim(), scene.trim(), department, cleanTitle, details.trim(), assignedTo.trim(), priority, status, now)
+                persist(if (editingId == null) items + item else items.map { if (it.id == editingId) item else it })
+                showEditor = false
+            }
+        }) { Text("Guardar requisito") } },
+        dismissButton = { TextButton(onClick = { showEditor = false }) { Text("Cancelar") } }
+    )
+    Text("Los requisitos se guardan localmente en este dispositivo. Este centro sirve para planificación; no confirma disponibilidad real de equipo, personal ni localizaciones.", color = Color.Gray, fontSize = 11.sp)
+}
 
 @Composable
 private fun ProductionSceneDossierScreen(context: Context) {
