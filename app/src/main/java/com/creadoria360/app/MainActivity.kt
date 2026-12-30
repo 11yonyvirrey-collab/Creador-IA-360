@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Equipo", "Logística", "Control", "Calidad", "Entregas", "Biblioteca", "Doblaje", "Subtítulos", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Equipo", "Logística", "Control", "Calidad", "Entregas", "Biblioteca", "Doblaje", "Subtítulos", "Promoción", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -395,6 +395,7 @@ fun VideoCreatorApp() {
                         "Biblioteca" -> ProductionAssetLibraryScreen(context)
                         "Doblaje" -> ProductionDubbingStudioScreen(context)
                         "Subtítulos" -> ProductionSubtitleLocalizationScreen(context)
+                        "Promoción" -> ProductionPromoCampaignScreen(context)
                         "Radar" -> RadarScreen()
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
@@ -6140,6 +6141,178 @@ private fun ProductionDubbingStudioScreen(context: Context) {
             dismissButton = { TextButton(onClick = { showEditor = false; clearForm() }) { Text("Cancelar") } }
         )
     }
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProductionPromoCampaignScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val storageKey = "production_promo_assets_v1"
+    val types = listOf("Tráiler", "Teaser", "Clip", "Póster", "Portada", "Key art", "Reel", "Spot", "Otro")
+    val statuses = listOf("Idea", "En preparación", "En edición", "En revisión", "Aprobado", "Programado", "Publicado")
+    val records = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val saved = JSONArray(prefs.getString(storageKey, "[]") ?: "[]")
+                for (i in 0 until saved.length()) saved.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var showEditor by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var statusFilter by remember { mutableStateOf("Todos") }
+    var typeFilter by remember { mutableStateOf("Todos") }
+    var project by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf(types.first()) }
+    var platform by remember { mutableStateOf("") }
+    var audience by remember { mutableStateOf("") }
+    var format by remember { mutableStateOf("") }
+    var duration by remember { mutableStateOf("") }
+    var publishDate by remember { mutableStateOf("") }
+    var version by remember { mutableStateOf("1") }
+    var status by remember { mutableStateOf(statuses.first()) }
+    var referenceLink by remember { mutableStateOf("") }
+    var copyText by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    fun persist() {
+        val array = JSONArray()
+        records.forEach { array.put(it) }
+        prefs.edit().putString(storageKey, array.toString()).apply()
+    }
+    fun clearForm() {
+        editingId = null; project = ""; title = ""; type = types.first(); platform = ""
+        audience = ""; format = ""; duration = ""; publishDate = ""; version = "1"
+        status = statuses.first(); referenceLink = ""; copyText = ""; notes = ""
+    }
+    val visible = records.filter { record ->
+        val haystack = listOf("project", "title", "targetPlatform", "audience", "copyText")
+            .joinToString(" ") { record.optString(it) }
+        (statusFilter == "Todos" || record.optString("status") == statusFilter) &&
+            (typeFilter == "Todos" || record.optString("type") == typeFilter) &&
+            (query.isBlank() || haystack.contains(query, ignoreCase = true))
+    }.sortedByDescending { it.optLong("updatedAt") }
+    val approved = records.count { it.optString("status") == "Aprobado" }
+    val published = records.count { it.optString("status") == "Publicado" }
+    val active = records.count { it.optString("status") in listOf("En preparación", "En edición", "En revisión") }
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Promoción cinematográfica", style = MaterialTheme.typography.headlineSmall)
+        Text("Organiza tráileres, avances y piezas de campaña para cada producción.", color = Color.Gray)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Piezas" to records.size, "En proceso" to active, "Aprobadas" to approved, "Publicadas" to published).forEach { (label, count) ->
+                Card(Modifier.weight(1f)) {
+                    Column(Modifier.padding(9.dp)) {
+                        Text(count.toString(), style = MaterialTheme.typography.titleLarge)
+                        Text(label, fontSize = 10.sp, color = Color.Gray)
+                    }
+                }
+            }
+        }
+        Button(onClick = { clearForm(); showEditor = true }, modifier = Modifier.fillMaxWidth()) { Text("＋ Nueva pieza promocional") }
+        OutlinedTextField(query, { query = it }, label = { Text("Buscar proyecto, título, plataforma o público") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            var statusExpanded by remember { mutableStateOf(false) }
+            var typeExpanded by remember { mutableStateOf(false) }
+            Box(Modifier.weight(1f)) {
+                OutlinedButton(onClick = { statusExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text(statusFilter, maxLines = 1) }
+                DropdownMenu(expanded = statusExpanded, onDismissRequest = { statusExpanded = false }) {
+                    (listOf("Todos") + statuses).forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { statusFilter = option; statusExpanded = false }) }
+                }
+            }
+            Box(Modifier.weight(1f)) {
+                OutlinedButton(onClick = { typeExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text(typeFilter, maxLines = 1) }
+                DropdownMenu(expanded = typeExpanded, onDismissRequest = { typeExpanded = false }) {
+                    (listOf("Todos") + types).forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { typeFilter = option; typeExpanded = false }) }
+                }
+            }
+        }
+        if (visible.isEmpty()) Text(if (records.isEmpty()) "Aún no hay piezas promocionales. Crea la primera campaña." else "No hay resultados con esos filtros.", color = Color.Gray)
+        else visible.forEach { record ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(record.optString("title", "Sin título"), style = MaterialTheme.typography.titleMedium)
+                    Text("\${record.optString("type")} · \${record.optString("project", "Sin proyecto")}", color = Color.Gray)
+                    Text("Estado: \${record.optString("status")} · Plataforma: \${record.optString("targetPlatform", "Sin definir")}")
+                    val date = record.optString("publishDate")
+                    if (date.isNotBlank()) Text("Publicación prevista: $date", fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            editingId = record.optString("id"); project = record.optString("project"); title = record.optString("title")
+                            type = record.optString("type", types.first()); platform = record.optString("targetPlatform")
+                            audience = record.optString("audience"); format = record.optString("format")
+                            duration = record.optString("duration"); publishDate = record.optString("publishDate")
+                            version = record.optString("version", "1"); status = record.optString("status", statuses.first())
+                            referenceLink = record.optString("referenceLink"); copyText = record.optString("copyText")
+                            notes = record.optString("notes"); showEditor = true
+                        }) { Text("Editar") }
+                        TextButton(onClick = { records.remove(record); persist(); message = "Pieza eliminada." }) {
+                            Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+        }
+        if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.primary)
+    }
+    if (showEditor) AlertDialog(
+        onDismissRequest = { showEditor = false; clearForm() },
+        title = { Text(if (editingId == null) "Nueva pieza promocional" else "Editar pieza promocional") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(project, { project = it }, label = { Text("Proyecto / producción") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(title, { title = it }, label = { Text("Título de la pieza *") }, modifier = Modifier.fillMaxWidth())
+                var typeExpanded by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(onClick = { typeExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text("Tipo: $type") }
+                    DropdownMenu(expanded = typeExpanded, onDismissRequest = { typeExpanded = false }) {
+                        types.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { type = option; typeExpanded = false }) }
+                    }
+                }
+                OutlinedTextField(platform, { platform = it }, label = { Text("Plataforma objetivo") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(audience, { audience = it }, label = { Text("Público objetivo") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(format, { format = it }, label = { Text("Formato / relación de aspecto") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(duration, { duration = it }, label = { Text("Duración (ej. 00:30)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(publishDate, { publishDate = it }, label = { Text("Fecha prevista (AAAA-MM-DD)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(version, { version = it }, label = { Text("Versión") }, modifier = Modifier.fillMaxWidth())
+                var statusExpanded by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(onClick = { statusExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text("Estado: $status") }
+                    DropdownMenu(expanded = statusExpanded, onDismissRequest = { statusExpanded = false }) {
+                        statuses.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { status = option; statusExpanded = false }) }
+                    }
+                }
+                OutlinedTextField(referenceLink, { referenceLink = it }, label = { Text("Enlace de referencia (opcional)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(copyText, { copyText = it }, label = { Text("Eslogan / texto promocional") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                OutlinedTextField(notes, { notes = it }, label = { Text("Notas de campaña") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val parsedDate = if (publishDate.isBlank()) true else runCatching { java.time.LocalDate.parse(publishDate.trim()); true }.getOrDefault(false)
+                val parsedDuration = duration.isBlank() || duration.trim().matches(Regex("^\\d{1,2}:\\d{2}$"))
+                if (title.isBlank()) message = "Escribe el título de la pieza."
+                else if (!parsedDate) message = "La fecha debe ser válida y usar AAAA-MM-DD."
+                else if (!parsedDuration) message = "Usa una duración como 00:30."
+                else {
+                    val id = editingId ?: java.util.UUID.randomUUID().toString()
+                    val record = JSONObject().put("id", id).put("project", project.trim()).put("title", title.trim())
+                        .put("type", type).put("targetPlatform", platform.trim()).put("audience", audience.trim())
+                        .put("format", format.trim()).put("duration", duration.trim()).put("publishDate", publishDate.trim())
+                        .put("version", version.trim().ifBlank { "1" }).put("status", status)
+                        .put("referenceLink", referenceLink.trim()).put("copyText", copyText.trim())
+                        .put("notes", notes.trim()).put("updatedAt", System.currentTimeMillis())
+                    val index = records.indexOfFirst { it.optString("id") == id }
+                    if (index >= 0) records[index] = record else records.add(record)
+                    persist(); message = if (editingId == null) "Pieza promocional guardada." else "Pieza promocional actualizada."
+                    showEditor = false; clearForm()
+                }
+            }) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = { showEditor = false; clearForm() }) { Text("Cancelar") } }
+    )
 }
 
 
