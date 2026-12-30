@@ -1650,26 +1650,126 @@ private fun PublishScreen(context: Context) {
                 }
             }
     }.sortedBy { it.optString("date") }
+    var calendarViewMode by remember { mutableStateOf("Mes") }
+    var calendarAnchorDate by remember { mutableStateOf(todayForTasks) }
+    var selectedCalendarDate by remember { mutableStateOf(todayForTasks) }
+    val calendarParser = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+    calendarParser.isLenient = false
+    val anchorCalendar = java.util.Calendar.getInstance().apply {
+        time = runCatching { calendarParser.parse(calendarAnchorDate) }.getOrNull() ?: java.util.Date()
+    }
+    val monthCalendar = (anchorCalendar.clone() as java.util.Calendar).apply {
+        set(java.util.Calendar.DAY_OF_MONTH, 1)
+    }
+    val monthFirstOffset = (monthCalendar.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7
+    val daysInMonth = monthCalendar.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+    val monthCells = (0 until 42).map { index ->
+        val day = index - monthFirstOffset + 1
+        if (day in 1..daysInMonth) day else null
+    }
+    val weekStart = (anchorCalendar.clone() as java.util.Calendar).apply {
+        val mondayOffset = (get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7
+        add(java.util.Calendar.DAY_OF_MONTH, -mondayOffset)
+    }
+    val visibleWeekDates = (0..6).map { offset ->
+        (weekStart.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_MONTH, offset) }.time
+    }
+    fun calendarDateString(date: java.util.Date): String = calendarParser.format(date)
+    fun calendarDateForDay(day: Int): String = calendarDateString(
+        (monthCalendar.clone() as java.util.Calendar).apply { set(java.util.Calendar.DAY_OF_MONTH, day) }.time
+    )
+    fun calendarMove(amount: Int) {
+        val next = (anchorCalendar.clone() as java.util.Calendar).apply {
+            add(if (calendarViewMode == "Mes") java.util.Calendar.MONTH else java.util.Calendar.DAY_OF_MONTH, if (calendarViewMode == "Mes") amount else amount * 7)
+        }
+        calendarAnchorDate = calendarDateString(next.time)
+        selectedCalendarDate = calendarAnchorDate
+    }
+    val monthTitle = java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale("es", "MX")).format(monthCalendar.time)
+        .replaceFirstChar { if (it.isLowerCase()) it.titlecase(java.util.Locale("es", "MX")) else it.toString() }
+    val eventsForSelectedDate = calendarEvents.filter { it.optString("date") == selectedCalendarDate }
     Card(shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("📅 Agenda general de producción", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Text("Reúne fechas límite de tareas, entregas del plan de contenido y publicaciones programadas. Es una vista de consulta: cada dato se sigue editando en su módulo original.", fontSize = 12.sp, color = Color.Gray)
+            Text("Reúne fechas límite de tareas, entregas del plan de contenido y publicaciones programadas. Cada dato se sigue editando en su módulo original.", fontSize = 12.sp, color = Color.Gray)
             val overdueEvents = calendarEvents.count { it.optString("date") < todayForTasks }
             val todayEvents = calendarEvents.count { it.optString("date") == todayForTasks }
             Text("${calendarEvents.size} evento(s) pendiente(s) · $todayEvents para hoy · $overdueEvents vencido(s)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                listOf("Mes", "Semana").forEach { mode ->
+                    if (calendarViewMode == mode) {
+                        Button(onClick = { calendarViewMode = mode; calendarAnchorDate = selectedCalendarDate }, modifier = Modifier.weight(1f)) { Text(mode) }
+                    } else {
+                        OutlinedButton(onClick = { calendarViewMode = mode; calendarAnchorDate = selectedCalendarDate }, modifier = Modifier.weight(1f)) { Text(mode) }
+                    }
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                OutlinedButton(onClick = { calendarMove(-1) }) { Text("‹ Anterior") }
+                Text(if (calendarViewMode == "Mes") monthTitle else {
+                    val first = visibleWeekDates.first()
+                    val last = visibleWeekDates.last()
+                    "${java.text.SimpleDateFormat("dd MMM", java.util.Locale("es", "MX")).format(first)} – ${java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale("es", "MX")).format(last)}"
+                }, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+                OutlinedButton(onClick = { calendarMove(1) }) { Text("Siguiente ›") }
+            }
             if (calendarEvents.isEmpty()) {
                 Text("Todavía no hay fechas válidas. Añade fechas con formato AAAA-MM-DD en tareas, piezas o publicaciones programadas.", fontSize = 12.sp, color = Color.Gray)
+            } else if (calendarViewMode == "Mes") {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    listOf("L", "M", "X", "J", "V", "S", "D").forEach { day ->
+                        Text(day, modifier = Modifier.weight(1f), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
+                    }
+                }
+                monthCells.chunked(7).forEach { week ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        week.forEach { day ->
+                            if (day == null) {
+                                Box(Modifier.weight(1f).height(48.dp))
+                            } else {
+                                val date = calendarDateForDay(day)
+                                val count = calendarEvents.count { it.optString("date") == date }
+                                val isSelected = selectedCalendarDate == date
+                                OutlinedButton(
+                                    onClick = { selectedCalendarDate = date },
+                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    contentPadding = PaddingValues(1.dp),
+                                    colors = if (isSelected) ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ButtonDefaults.outlinedButtonColors()
+                                ) {
+                                    Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                                        Text(day.toString(), fontSize = 12.sp, fontWeight = if (date == todayForTasks) FontWeight.Bold else FontWeight.Normal)
+                                        if (count > 0) Text("·$count", fontSize = 9.sp, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             } else {
-                calendarEvents.take(40).groupBy { it.optString("date") }.forEach { (date, events) ->
-                    Divider()
-                    Text(date + when (date) { todayForTasks -> " · HOY"; in calendarEvents.filter { it.optString("date") < todayForTasks }.map { it.optString("date") }.distinct() -> " · VENCIDO"; else -> "" }, fontWeight = FontWeight.SemiBold, color = if (date < todayForTasks) Color(0xFFB3261E) else Color.Unspecified)
-                    events.forEach { event ->
-                        Text("• ${event.optString("title")}", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                visibleWeekDates.forEach { dateValue ->
+                    val date = calendarDateString(dateValue)
+                    val dayEvents = calendarEvents.filter { it.optString("date") == date }
+                    OutlinedButton(
+                        onClick = { selectedCalendarDate = date },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = if (selectedCalendarDate == date) ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ButtonDefaults.outlinedButtonColors()
+                    ) {
+                        Text("${java.text.SimpleDateFormat("EEEE dd MMM", java.util.Locale("es", "MX")).format(dateValue)} · ${dayEvents.size} evento(s)", modifier = Modifier.fillMaxWidth(), fontSize = 12.sp)
+                    }
+                }
+            }
+            Divider()
+            Text("Detalle del $selectedCalendarDate", fontWeight = FontWeight.SemiBold)
+            if (eventsForSelectedDate.isEmpty()) {
+                Text("Sin eventos para esta fecha.", fontSize = 12.sp, color = Color.Gray)
+            } else {
+                eventsForSelectedDate.forEach { event ->
+                    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(event.optString("title").ifBlank { "Evento sin título" }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Text("${event.optString("kind")} · ${event.optString("project")}", fontSize = 11.sp, color = Color.Gray)
                         if (event.optString("detail").isNotBlank()) Text(event.optString("detail"), fontSize = 11.sp, color = Color.Gray)
                     }
                 }
-                if (calendarEvents.size > 40) Text("Se muestran los primeros 40 eventos por fecha.", fontSize = 11.sp, color = Color.Gray)
             }
         }
     }
