@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -385,6 +385,7 @@ fun VideoCreatorApp() {
                         "Storyboard" -> StoryboardPlanningScreen(context)
                         "Fichas" -> ProductionSceneDossierScreen(context)
                         "Dirección" -> ProductionDirectionScreen(context)
+                        "Rodaje" -> ProductionShootingPlannerScreen(context)
                         "Radar" -> RadarScreen()
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
@@ -3388,6 +3389,137 @@ private fun ScriptSceneCenterScreen(context: Context) {
 
 
 
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProductionShootingPlannerScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val storageKey = "production_shooting_days_v1"
+    data class ShootingDay(val id: String, val project: String, val date: String, val callTime: String, val wrapTime: String, val location: String, val scenes: String, val notes: String, val status: String, val updatedAt: Long)
+    fun readDays(): List<ShootingDay> = runCatching {
+        val array = JSONArray(prefs.getString(storageKey, "[]") ?: "[]")
+        buildList { for (i in 0 until array.length()) {
+            val o = array.optJSONObject(i) ?: continue
+            add(ShootingDay(o.optString("id"), o.optString("project"), o.optString("date"), o.optString("callTime"), o.optString("wrapTime"), o.optString("location"), o.optString("scenes"), o.optString("notes"), o.optString("status", "Planificada"), o.optLong("updatedAt")))
+        } }
+    }.getOrDefault(emptyList())
+    var days by remember { mutableStateOf(readDays()) }
+    var filter by remember { mutableStateOf("Todas") }
+    var showEditor by remember { mutableStateOf(false) }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var project by remember { mutableStateOf(prefs.getString("cine_title", "") ?: "") }
+    var date by remember { mutableStateOf("") }
+    var callTime by remember { mutableStateOf("08:00") }
+    var wrapTime by remember { mutableStateOf("18:00") }
+    var location by remember { mutableStateOf("") }
+    var scenes by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("Planificada") }
+    var formError by remember { mutableStateOf("") }
+    val statuses = listOf("Planificada", "Confirmada", "En curso", "Completada", "Cancelada")
+    fun validDate(value: String): Boolean = runCatching {
+        val formatter = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT)
+        formatter.isLenient = false
+        formatter.parse(value.trim()) != null
+    }.getOrDefault(false) && value.trim().matches(Regex("\\d{4}-\\d{2}-\\d{2}"))
+    fun validTime(value: String): Boolean = value.trim().matches(Regex("(?:[01]\\d|2[0-3]):[0-5]\\d"))
+    fun persist(updated: List<ShootingDay>) {
+        val array = JSONArray()
+        updated.forEach { item -> array.put(JSONObject().apply {
+            put("id", item.id); put("project", item.project); put("date", item.date); put("callTime", item.callTime)
+            put("wrapTime", item.wrapTime); put("location", item.location); put("scenes", item.scenes)
+            put("notes", item.notes); put("status", item.status); put("updatedAt", item.updatedAt)
+        }) }
+        prefs.edit().putString(storageKey, array.toString()).apply()
+        days = updated
+    }
+    fun resetEditor() {
+        editingId = null; project = prefs.getString("cine_title", "") ?: ""; date = ""; callTime = "08:00"; wrapTime = "18:00"
+        location = ""; scenes = ""; notes = ""; status = "Planificada"; formError = ""; showEditor = true
+    }
+    fun editDay(item: ShootingDay) {
+        editingId = item.id; project = item.project; date = item.date; callTime = item.callTime; wrapTime = item.wrapTime
+        location = item.location; scenes = item.scenes; notes = item.notes; status = item.status; formError = ""; showEditor = true
+    }
+    val visible = days.filter { filter == "Todas" || it.status == filter }
+        .sortedWith(compareBy<ShootingDay> { it.date }.thenBy { it.callTime }.thenBy { it.project.lowercase(java.util.Locale.ROOT) })
+    val confirmed = days.count { it.status == "Confirmada" }
+    val completed = days.count { it.status == "Completada" }
+    ModuleHeader("📅 Planificador de rodaje", "Organiza jornadas, llamados, horarios, localizaciones y escenas de cada producción.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Calendario de jornadas", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Jornadas: ${days.size} · Confirmadas: $confirmed · Completadas: $completed", fontSize = 12.sp)
+            Button(onClick = { resetEditor() }, modifier = Modifier.fillMaxWidth()) { Text("＋ Programar jornada") }
+        }
+    }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        (listOf("Todas") + statuses).forEach { option ->
+            FilterChip(selected = filter == option, onClick = { filter = option }, label = { Text(option) })
+        }
+    }
+    if (visible.isEmpty()) {
+        Card(shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("No hay jornadas programadas", fontWeight = FontWeight.Bold)
+                Text("Crea una jornada para ordenar el calendario de rodaje por fecha y hora.", color = Color.Gray, fontSize = 13.sp)
+            }
+        }
+    }
+    visible.forEach { item ->
+        Card(shape = RoundedCornerShape(15.dp)) {
+            Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(item.date + " · " + item.project.ifBlank { "Proyecto sin asignar" }, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text("${item.callTime} – ${item.wrapTime} · ${item.status}", color = Purple, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                if (item.location.isNotBlank()) Text("Localización: ${item.location}", fontSize = 13.sp)
+                if (item.scenes.isNotBlank()) Text("Escenas: ${item.scenes}", fontSize = 13.sp)
+                if (item.notes.isNotBlank()) Text(item.notes, fontSize = 12.sp, color = Color.Gray)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { editDay(item) }) { Text("Editar") }
+                    TextButton(onClick = { persist(days.filterNot { it.id == item.id }) }) { Text("Eliminar", color = Color(0xFFB3261E)) }
+                }
+            }
+        }
+    }
+    if (showEditor) AlertDialog(
+        onDismissRequest = { showEditor = false },
+        title = { Text(if (editingId == null) "Programar jornada" else "Editar jornada") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(project, { project = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Película / miniserie") }, singleLine = true)
+            OutlinedTextField(date, { date = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fecha (AAAA-MM-DD) *") }, singleLine = true, placeholder = { Text("2027-01-15") })
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                OutlinedTextField(callTime, { callTime = it }, modifier = Modifier.weight(1f), label = { Text("Llamado (HH:MM)") }, singleLine = true)
+                OutlinedTextField(wrapTime, { wrapTime = it }, modifier = Modifier.weight(1f), label = { Text("Fin (HH:MM)") }, singleLine = true)
+            }
+            OutlinedTextField(location, { location = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Localización") }, singleLine = true)
+            OutlinedTextField(scenes, { scenes = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Escenas previstas") }, minLines = 2)
+            OutlinedTextField(notes, { notes = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Notas de jornada / preparación") }, minLines = 3)
+            Text("Estado", fontWeight = FontWeight.SemiBold)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                statuses.chunked(3).forEach { group -> Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    group.forEach { option -> FilterChip(selected = status == option, onClick = { status = option }, label = { Text(option) }) }
+                } }
+            }
+            if (formError.isNotBlank()) Text(formError, color = Color(0xFFB3261E), fontSize = 12.sp)
+        } },
+        confirmButton = { Button(onClick = {
+            when {
+                !validDate(date) -> formError = "Introduce una fecha real con formato AAAA-MM-DD."
+                !validTime(callTime) || !validTime(wrapTime) -> formError = "Los horarios deben tener formato HH:MM (24 horas)."
+                callTime.trim() >= wrapTime.trim() -> formError = "La hora de fin debe ser posterior al llamado. Divide jornadas nocturnas en registros separados."
+                else -> {
+                    val now = System.currentTimeMillis()
+                    val item = ShootingDay(editingId ?: java.util.UUID.randomUUID().toString(), project.trim(), date.trim(), callTime.trim(), wrapTime.trim(), location.trim(), scenes.trim(), notes.trim(), status, now)
+                    persist(if (editingId == null) days + item else days.map { if (it.id == editingId) item else it })
+                    showEditor = false
+                }
+            }
+        }) { Text("Guardar jornada") } },
+        dismissButton = { TextButton(onClick = { showEditor = false }) { Text("Cancelar") } }
+    )
+    Text("Las jornadas se guardan localmente. Los horarios y localizaciones son planificación manual; no verifican disponibilidad de personal, permisos, clima ni transporte.", color = Color.Gray, fontSize = 11.sp)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
