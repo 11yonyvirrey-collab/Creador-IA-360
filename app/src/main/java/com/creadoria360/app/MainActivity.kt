@@ -1615,8 +1615,7 @@ private fun PublishScreen(context: Context) {
             Text("Este panel es de consulta: no fusiona, renombra ni modifica las fichas originales. Los estados se actualizan en sus respectivos módulos.", fontSize = 11.sp, color = Color.Gray)
         }
     }
-    val calendarEvents = remember(workTasks.size, contentPipeline.size, queue.size) {
-        mutableListOf<JSONObject>().apply {
+    val calendarEvents = mutableListOf<JSONObject>().apply {
             workTasks.forEach { item ->
                 val date = item.optString("dueDate").trim()
                 if (date.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) && item.optString("status") != "Terminada") {
@@ -1650,8 +1649,7 @@ private fun PublishScreen(context: Context) {
                     })
                 }
             }
-        }.sortedBy { it.optString("date") }
-    }
+    }.sortedBy { it.optString("date") }
     Card(shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("📅 Agenda general de producción", fontWeight = FontWeight.Bold, fontSize = 18.sp)
