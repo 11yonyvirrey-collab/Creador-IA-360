@@ -235,7 +235,7 @@ fun VideoCreatorApp() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
+                    listOf("Crear", "Cine IA", "Continuidad", "Guiones", "Storyboard", "Fichas", "Dirección", "Rodaje", "Llamados", "Equipo", "Radar", "Publicar", "Equipo IA", "Kit de medios", "Patrocinios", "Negociación", "Contratos", "Cobros", "Finanzas", "Rentabilidad", "Presupuestos", "Reportes", "Respaldos", "Diagnóstico", "Tareas", "Ajustes").forEach { item ->
                         FilterChip(selected = selectedSection == item, onClick = { selectedSection = item }, label = { Text(item) })
                     }
                 }
@@ -387,6 +387,7 @@ fun VideoCreatorApp() {
                         "Dirección" -> ProductionDirectionScreen(context)
                         "Rodaje" -> ProductionShootingPlannerScreen(context)
                         "Llamados" -> ProductionCallSheetScreen(context)
+                        "Equipo" -> ProductionTeamCoordinationScreen(context)
                         "Radar" -> RadarScreen()
                         "Publicar" -> PublishScreen(context)
                         "Equipo IA" -> AiTeamScreen(context)
@@ -3520,6 +3521,155 @@ private fun ProductionShootingPlannerScreen(context: Context) {
         dismissButton = { TextButton(onClick = { showEditor = false }) { Text("Cancelar") } }
     )
     Text("Las jornadas se guardan localmente. Los horarios y localizaciones son planificación manual; no verifican disponibilidad de personal, permisos, clima ni transporte.", color = Color.Gray, fontSize = 11.sp)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProductionTeamCoordinationScreen(context: Context) {
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val storageKey = "production_team_assignments_v1"
+    data class TeamAssignment(val id: String, val project: String, val name: String, val department: String, val role: String, val task: String, val date: String, val time: String, val availability: String, val status: String, val contact: String, val notes: String, val updatedAt: Long)
+    fun readAssignments(): List<TeamAssignment> = runCatching {
+        val array = JSONArray(prefs.getString(storageKey, "[]") ?: "[]")
+        buildList { for (i in 0 until array.length()) {
+            val o = array.optJSONObject(i) ?: continue
+            add(TeamAssignment(o.optString("id"), o.optString("project"), o.optString("name"), o.optString("department"), o.optString("role"), o.optString("task"), o.optString("date"), o.optString("time"), o.optString("availability", "Por confirmar"), o.optString("status", "Pendiente"), o.optString("contact"), o.optString("notes"), o.optLong("updatedAt")))
+        } }
+    }.getOrDefault(emptyList())
+    var assignments by remember { mutableStateOf(readAssignments()) }
+    var filter by remember { mutableStateOf("Todos") }
+    var showEditor by remember { mutableStateOf(false) }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var project by remember { mutableStateOf(prefs.getString("cine_title", "") ?: "") }
+    var name by remember { mutableStateOf("") }
+    var department by remember { mutableStateOf("Producción") }
+    var role by remember { mutableStateOf("") }
+    var task by remember { mutableStateOf("") }
+    var date by remember { mutableStateOf("") }
+    var time by remember { mutableStateOf("") }
+    var availability by remember { mutableStateOf("Por confirmar") }
+    var status by remember { mutableStateOf("Pendiente") }
+    var contact by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var formError by remember { mutableStateOf("") }
+    val departments = listOf("Producción", "Dirección", "Cámara", "Iluminación", "Sonido", "Arte", "Vestuario", "Maquillaje", "Efectos", "Localización", "Logística", "Seguridad", "Edición", "Postproducción", "Reparto", "Otro")
+    val availabilityOptions = listOf("Por confirmar", "Disponible", "Reservado", "No disponible")
+    val statusOptions = listOf("Pendiente", "Asignado", "En curso", "Completado", "Cancelado")
+    fun validDate(value: String): Boolean = runCatching {
+        val formatter = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT)
+        formatter.isLenient = false
+        formatter.parse(value.trim()) != null
+    }.getOrDefault(false) && value.trim().matches(Regex("\\d{4}-\\d{2}-\\d{2}"))
+    fun persist(updated: List<TeamAssignment>) {
+        val array = JSONArray()
+        updated.forEach { item -> array.put(JSONObject().apply {
+            put("id", item.id); put("project", item.project); put("name", item.name); put("department", item.department)
+            put("role", item.role); put("task", item.task); put("date", item.date); put("time", item.time)
+            put("availability", item.availability); put("status", item.status); put("contact", item.contact)
+            put("notes", item.notes); put("updatedAt", item.updatedAt)
+        }) }
+        prefs.edit().putString(storageKey, array.toString()).apply()
+        assignments = updated
+    }
+    fun resetEditor() {
+        editingId = null; project = prefs.getString("cine_title", "") ?: ""; name = ""; department = "Producción"
+        role = ""; task = ""; date = ""; time = ""; availability = "Por confirmar"; status = "Pendiente"
+        contact = ""; notes = ""; formError = ""; showEditor = true
+    }
+    fun editAssignment(item: TeamAssignment) {
+        editingId = item.id; project = item.project; name = item.name; department = item.department
+        role = item.role; task = item.task; date = item.date; time = item.time; availability = item.availability
+        status = item.status; contact = item.contact; notes = item.notes; formError = ""; showEditor = true
+    }
+    val visible = assignments.filter { filter == "Todos" || it.status == filter }
+        .sortedWith(compareBy<TeamAssignment> { it.date.ifBlank { "9999-99-99" } }.thenBy { it.department }.thenBy { it.name.lowercase(java.util.Locale.ROOT) })
+    val active = assignments.count { it.status in listOf("Asignado", "En curso") }
+    val completed = assignments.count { it.status == "Completado" }
+    val unavailable = assignments.count { it.availability == "No disponible" }
+    ModuleHeader("👥 Centro de coordinación de equipo", "Organiza personal, departamentos, responsabilidades, asignaciones y disponibilidad declarada para cada producción.")
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text("Resumen del equipo", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Registros: " + assignments.size + " · Activos: " + active + " · Completados: " + completed, fontSize = 12.sp)
+            Text("Marcados no disponibles: " + unavailable, fontSize = 12.sp, color = Color.Gray)
+            Button(onClick = { resetEditor() }, modifier = Modifier.fillMaxWidth()) { Text("＋ Añadir integrante o asignación") }
+        }
+    }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        (listOf("Todos") + statusOptions).forEach { option ->
+            FilterChip(selected = filter == option, onClick = { filter = option }, label = { Text(option) })
+        }
+    }
+    if (visible.isEmpty()) {
+        Card(shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("No hay asignaciones registradas", fontWeight = FontWeight.Bold)
+                Text("Añade integrantes y define sus departamentos, tareas y disponibilidad.", color = Color.Gray, fontSize = 13.sp)
+            }
+        }
+    }
+    visible.forEach { item ->
+        Card(shape = RoundedCornerShape(15.dp)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(item.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(item.department + " · " + item.role, color = Purple, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                if (item.project.isNotBlank()) Text("Producción: " + item.project, fontSize = 12.sp)
+                if (item.task.isNotBlank()) Text("Responsabilidad: " + item.task, fontSize = 13.sp)
+                if (item.date.isNotBlank()) Text("Fecha: " + item.date + if (item.time.isNotBlank()) " · " + item.time else "", fontSize = 12.sp)
+                Text("Disponibilidad: " + item.availability + " · Estado: " + item.status, fontSize = 12.sp)
+                if (item.contact.isNotBlank()) Text("Contacto: " + item.contact, fontSize = 12.sp)
+                if (item.notes.isNotBlank()) Text("Notas: " + item.notes, fontSize = 12.sp, color = Color.Gray)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { editAssignment(item) }) { Text("Editar") }
+                    TextButton(onClick = { persist(assignments.filterNot { it.id == item.id }) }) { Text("Eliminar", color = Color(0xFFB3261E)) }
+                }
+            }
+        }
+    }
+    if (showEditor) AlertDialog(
+        onDismissRequest = { showEditor = false },
+        title = { Text(if (editingId == null) "Nueva asignación de equipo" else "Editar asignación") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(project, { project = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Película / miniserie") }, singleLine = true)
+            OutlinedTextField(name, { name = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Nombre del integrante *") }, singleLine = true)
+            var departmentMenu by remember { mutableStateOf(false) }
+            Box {
+                OutlinedButton(onClick = { departmentMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Departamento: " + department) }
+                DropdownMenu(expanded = departmentMenu, onDismissRequest = { departmentMenu = false }) {
+                    departments.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { department = option; departmentMenu = false }) }
+                }
+            }
+            OutlinedTextField(role, { role = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Cargo / especialidad") }, singleLine = true)
+            OutlinedTextField(task, { task = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Tarea o responsabilidad") }, minLines = 2)
+            OutlinedTextField(date, { date = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Fecha de asignación (AAAA-MM-DD, opcional)") }, singleLine = true)
+            OutlinedTextField(time, { time = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Hora (HH:MM, opcional)") }, singleLine = true)
+            Text("Disponibilidad declarada", fontWeight = FontWeight.SemiBold)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                availabilityOptions.forEach { option -> FilterChip(selected = availability == option, onClick = { availability = option }, label = { Text(option) }) }
+            }
+            Text("Estado de la asignación", fontWeight = FontWeight.SemiBold)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                statusOptions.forEach { option -> FilterChip(selected = status == option, onClick = { status = option }, label = { Text(option) }) }
+            }
+            OutlinedTextField(contact, { contact = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Contacto (opcional)") }, singleLine = true)
+            OutlinedTextField(notes, { notes = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Notas") }, minLines = 2)
+            if (formError.isNotBlank()) Text(formError, color = Color(0xFFB3261E), fontSize = 12.sp)
+        } },
+        confirmButton = { Button(onClick = {
+            when {
+                name.isBlank() -> formError = "Escribe el nombre del integrante."
+                date.isNotBlank() && !validDate(date) -> formError = "La fecha debe ser real y usar AAAA-MM-DD."
+                time.isNotBlank() && !time.trim().matches(Regex("(?:[01]\\d|2[0-3]):[0-5]\\d")) -> formError = "La hora debe usar formato HH:MM (24 horas)."
+                else -> {
+                    val item = TeamAssignment(editingId ?: java.util.UUID.randomUUID().toString(), project.trim(), name.trim(), department, role.trim(), task.trim(), date.trim(), time.trim(), availability, status, contact.trim(), notes.trim(), System.currentTimeMillis())
+                    persist(if (editingId == null) assignments + item else assignments.map { if (it.id == editingId) item else it })
+                    showEditor = false
+                }
+            }
+        }) { Text("Guardar asignación") } },
+        dismissButton = { TextButton(onClick = { showEditor = false }) { Text("Cancelar") } }
+    )
+    Text("La disponibilidad y los contactos son datos declarados manualmente. Este centro no confirma asistencia, no contacta al personal ni sincroniza calendarios externos.", color = Color.Gray, fontSize = 11.sp)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
