@@ -356,6 +356,19 @@ private fun CineStudioScreen() {
     var premise by remember { mutableStateOf(prefs.getString("cine_premise", "Tres amigos se embarcan en una aventura inesperada por México.") ?: "") }
     var characters by remember { mutableStateOf(prefs.getString("cine_characters", "Personajes originales con apariencia, voz y personalidad constantes.") ?: "") }
     var result by remember { mutableStateOf(prefs.getString("cine_outline", "") ?: "") }
+    val artifacts = remember {
+        mutableStateMapOf<String, String>().apply {
+            runCatching {
+                val stored = JSONObject(prefs.getString("cine_artifacts_v1", "{}") ?: "{}")
+                val keys = stored.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    put(key, stored.optString(key))
+                }
+            }
+            if (isEmpty() && result.isNotBlank()) put("SERIES", result)
+        }
+    }
     var ideas by remember { mutableStateOf(prefs.getString("cine_ideas", "") ?: "") }
     var aiTask by remember { mutableStateOf(AiTask.SERIES) }
     var aiTaskMenu by remember { mutableStateOf(false) }
@@ -369,7 +382,11 @@ private fun CineStudioScreen() {
         prefs.edit().putString("cine_title", title).putString("cine_format", format)
             .putString("cine_genre", genre).putString("cine_episodes", episodes)
             .putString("cine_premise", premise).putString("cine_characters", characters)
-            .putString("cine_outline", result).putString("cine_ideas", ideas).apply()
+            .putString("cine_outline", result)
+            .putString("cine_artifacts_v1", JSONObject().apply {
+                artifacts.forEach { (key, value) -> put(key, value) }
+            }.toString())
+            .putString("cine_ideas", ideas).apply()
     }
     ModuleHeader("🎬 Cine IA Studio", "Crea películas, miniseries y universos de historias. Conserva personajes y continuidad entre episodios.")
     Card(shape = RoundedCornerShape(16.dp)) {
@@ -428,6 +445,7 @@ private fun CineStudioScreen() {
                         """.trimIndent()
                         val output = AiOrchestrator.execute(aiEngine, aiBackendUrl, aiTask, requestText, accessToken = aiBackendToken)
                         result = output.result.text
+                        artifacts[aiTask.name] = result
                         persist()
                         aiStatus = "Resultado preparado por ${output.result.engine.label}. ${output.result.note}"
                     } catch (error: Exception) {
@@ -447,6 +465,7 @@ private fun CineStudioScreen() {
                     "ACTO I — PRESENTACIÓN\nPresenta protagonistas, mundo, objetivo y detonante.\n\nACTO II — CONFLICTO\nEscala los obstáculos, revela información y lleva a los personajes a una decisión difícil.\n\nACTO III — RESOLUCIÓN\nClímax, consecuencias y cierre emocional."
                 }
                 result = "TÍTULO: $title\nFORMATO: $format\nGÉNERO: $genre\nSINOPSIS: $premise\nPERSONAJES: $characters\n\nESTRUCTURA DE PRODUCCIÓN\n$structure\n\nNOTA: Este es un esquema inicial editable; la generación audiovisual con IA requiere conectar proveedores de video, imagen y voz."
+                artifacts["LOCAL_OUTLINE"] = result
                 persist()
             }, modifier = Modifier.fillMaxWidth()) { Text("Crear esquema local básico") }
             OutlinedButton(onClick = {
@@ -464,6 +483,27 @@ private fun CineStudioScreen() {
                     val sendIntent = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, "Producción - $title"); putExtra(Intent.EXTRA_TEXT, result) }
                     context.startActivity(Intent.createChooser(sendIntent, "Compartir producción"))
                 }, modifier = Modifier.fillMaxWidth()) { Text("Compartir estructura") }
+            }
+        }
+    }
+    if (artifacts.isNotEmpty()) {
+        Card(shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Biblioteca de materiales de esta producción", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text("Cada tipo de material se conserva por separado. Al volver a generar el mismo tipo, se actualiza esa ficha sin borrar las demás.", fontSize = 12.sp, color = Color.Gray)
+                artifacts.entries.toList().asReversed().forEach { entry ->
+                    Divider(color = Color(0xFFE7E2F0))
+                    Text(entry.key.replace("_", " "), fontWeight = FontWeight.SemiBold, color = Purple)
+                    Text(entry.value, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 8)
+                    OutlinedButton(onClick = {
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "$title - ${entry.key}")
+                            putExtra(Intent.EXTRA_TEXT, entry.value)
+                        }
+                        context.startActivity(Intent.createChooser(sendIntent, "Compartir material"))
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Compartir este material") }
+                }
             }
         }
     }
