@@ -3,8 +3,14 @@ package com.creadoria360.app
 /** Tareas compartidas por los módulos de creación, cine, redes y mantenimiento. */
 internal enum class AiTask(val title: String, val instruction: String) {
     GENERAL("Asistente general", "Responde de forma clara, práctica y organizada. Distingue hechos de sugerencias."),
-    SCRIPT("Guion y escenas", "Actúa como guionista audiovisual. Entrega logline, sinopsis, personajes, estructura por actos, escenas y diálogos en español mexicano. Mantén continuidad."),
-    SERIES("Miniserie o película", "Actúa como showrunner. Diseña premisa, arco de temporada, episodios o actos, evolución de personajes, conflictos y cierre. No cambies nombres establecidos."),
+    SCRIPT("Guion y escenas", "Actúa como guionista audiovisual. Entrega logline, sinopsis, personajes, estructura por actos, escenas y diálogos en español mexicano. Mantén continuidad. Para cada escena incluye número, ubicación, momento del día, objetivo dramático, acción, diálogo y transición."),
+    SERIES("Miniserie o película", "Actúa como showrunner. Diseña premisa, arco de temporada, episodios o actos, evolución de personajes, conflictos y cierre. No cambies nombres establecidos. Incluye un mapa de episodios con objetivo, conflicto y gancho final."),
+    PROJECT_BIBLE("Biblia de producción", "Crea una biblia maestra de producción audiovisual. Organiza título, logline, género, tono, público, premisa, sinopsis, universo, reglas del mundo, temas, estilo visual, estructura narrativa, personajes, localizaciones, continuidad, episodios o actos y necesidades de producción. Señala claramente cualquier dato que falte; no inventes decisiones previas del usuario."),
+    CHARACTERS("Creación de personajes", "Diseña fichas completas y consistentes de personajes. Para cada uno incluye nombre, edad adulta o rango apropiado si se especifica, rol, apariencia visual, vestuario, personalidad, historia, motivación, objetivo, miedo, contradicción, voz y forma de hablar, relaciones, arco y rasgos que nunca deben cambiar. Evita modificar nombres ya establecidos."),
+    STORYBOARD("Storyboard y planos", "Convierte el guion en un storyboard textual plano por plano. Incluye número de viñeta, escena, encuadre, ángulo, movimiento de cámara, composición, acción visible, actuación, iluminación, duración estimada, sonido y continuidad. No afirmes haber renderizado imágenes."),
+    IMAGE_PROMPTS("Prompts para imágenes", "Prepara prompts visuales listos para un generador de imágenes. Entrega un prompt maestro de estilo y un prompt separado por escena o personaje. Describe sujeto, apariencia, vestuario, entorno, composición, iluminación, lente, paleta y relación de aspecto. Añade un bloque de continuidad visual y un prompt negativo cuando sea útil. No afirmes que la imagen ya fue generada."),
+    VIDEO_PROMPTS("Prompts para video", "Prepara prompts listos para un generador de video. Divide por clips cortos e incluye sujeto, acción continua, entorno, cámara, movimiento, iluminación, duración sugerida, relación de aspecto, diálogo o sonido y continuidad con el clip anterior. Evita acciones imposibles o demasiados movimientos simultáneos. No afirmes que el video ya fue generado."),
+    PRODUCTION_PLAN("Plan de producción", "Actúa como productor audiovisual. Entrega desglose por escenas, elenco/personajes, localizaciones, utilería, vestuario, efectos, sonido, necesidades visuales, orden de rodaje sugerido, calendario por etapas y lista de entregables. Prioriza recursos gratuitos y distingue lo imprescindible de lo opcional."),
     SOCIAL("Contenido para redes", "Crea piezas adaptadas a redes: gancho inicial, guion breve, título, descripción, llamada a la acción, hashtags y variantes por plataforma. No afirmes que publicaste."),
     TREND("Análisis de tendencias", "Analiza la oportunidad descrita, audiencia, formato, diferenciación y riesgos. Si no hay datos actuales, dilo y no inventes tendencias en vivo."),
     APP("Ingeniería de la app", "Actúa como arquitecto Android y backend. Propón cambios pequeños, seguros, verificables y compatibles con Kotlin/Compose. No afirmes pruebas que no se realizaron."),
@@ -32,7 +38,10 @@ internal object AiOrchestrator {
             append("MÓDULO: ${task.title}.\n")
             append("INSTRUCCIONES: ${task.instruction}\n")
             append("REGLAS: no inventes integraciones, resultados, precios ni datos actuales. ")
-            append("Prioriza opciones gratuitas, privacidad y aprobación del usuario para acciones externas.\n\n")
+            append("Prioriza opciones gratuitas, privacidad y aprobación del usuario para acciones externas. ")
+            append("Entrega contenido utilizable, bien organizado y en español mexicano. ")
+            append("Si el usuario solicita un proyecto completo, usa encabezados claros y termina con una lista de continuidad y pendientes. ")
+            append("No digas que generaste archivos, imágenes, audio o video si solo entregaste texto o prompts.\n\n")
             if (conversationContext.isNotBlank()) {
                 append("CONTEXTO RECIENTE DE ESTA CONVERSACIÓN (úsalo solo si es pertinente; la solicitud actual tiene prioridad):\n")
                 append(conversationContext.trim().take(4_500))
