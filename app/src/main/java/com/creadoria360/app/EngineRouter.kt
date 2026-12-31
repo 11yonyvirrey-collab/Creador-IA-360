@@ -14,37 +14,57 @@ internal data class EngineResult(
 )
 
 internal object EngineRouter {
-    suspend fun answer(selected: AiEngine, backendUrl: String, prompt: String, accessToken: String = ""): EngineResult {
+    suspend fun answer(
+        selected: AiEngine,
+        backendUrl: String,
+        prompt: String,
+        accessToken: String = "",
+        allowOpenAiFallback: Boolean = false
+    ): EngineResult {
         require(prompt.isNotBlank()) { "Escribe una consulta." }
         val cleanPrompt = prompt.trim().take(12_000)
         if (selected == AiEngine.LOCAL) return EngineResult(
             localAssist(cleanPrompt), AiEngine.LOCAL, note = "Ayuda local básica; no es una IA avanzada."
         )
         if (backendUrl.isBlank()) {
-            if (selected == AiEngine.GEMINI || selected == AiEngine.OPENAI) throw IllegalStateException("Configura primero la dirección HTTPS de tu backend IA.")
-            return EngineResult(localAssist(cleanPrompt), AiEngine.LOCAL, true,
-                "No hay backend configurado. Se utilizó la ayuda local básica.")
+            if (selected == AiEngine.GEMINI || selected == AiEngine.OPENAI) {
+                throw IllegalStateException("Configura primero la dirección HTTPS de tu backend IA.")
+            }
+            return EngineResult(
+                localAssist(cleanPrompt), AiEngine.LOCAL, true,
+                "No hay backend configurado. Se utilizó la ayuda local básica."
+            )
         }
-        var lastError: Exception? = null
+
         val providers = when (selected) {
             AiEngine.GEMINI -> listOf("gemini")
             AiEngine.OPENAI -> listOf("openai")
-            else -> listOf("gemini")
+            AiEngine.AUTO -> if (allowOpenAiFallback) listOf("gemini", "openai") else listOf("gemini")
+            AiEngine.LOCAL -> emptyList()
         }
-        val attempts = 1
-        repeat(attempts) { index ->
+        val failures = mutableListOf<String>()
+        providers.forEachIndexed { index, provider ->
             try {
-                val provider = providers[index.coerceAtMost(providers.lastIndex)]
                 val engine = if (provider == "openai") AiEngine.OPENAI else AiEngine.GEMINI
-                return EngineResult(GeminiBackendClient.ask(backendUrl, cleanPrompt, provider, accessToken), engine, attempts = index + 1)
+                val response = GeminiBackendClient.ask(backendUrl, cleanPrompt, provider, accessToken)
+                val note = if (index > 0) "Gemini no respondió; se utilizó OpenAI como respaldo autorizado." else ""
+                return EngineResult(response, engine, usedFallback = index > 0, note = note, attempts = index + 1)
             } catch (error: Exception) {
-                lastError = error
+                failures += "$provider: ${error.message ?: "error de conexión"}"
+                // La selección manual no cambia silenciosamente a otro proveedor.
                 if (selected != AiEngine.AUTO) throw error
-                if (index + 1 < attempts) kotlinx.coroutines.delay(600L * (index + 1))
             }
         }
-        return EngineResult(localAssist(cleanPrompt), AiEngine.LOCAL, true,
-            "Gemini no respondió (${lastError?.message ?: "error de conexión"}). Se utilizó la ayuda local.", attempts = attempts)
+
+        val details = failures.joinToString(" | ")
+        val fallbackNote = if (allowOpenAiFallback) {
+            "No respondieron Gemini ni OpenAI ($details). Se utilizó la ayuda local."
+        } else {
+            "Gemini no respondió ($details). OpenAI permanece desactivado; se utilizó la ayuda local."
+        }
+        return EngineResult(
+            localAssist(cleanPrompt), AiEngine.LOCAL, true, fallbackNote, attempts = providers.size
+        )
     }
 
     private fun localAssist(prompt: String): String {
