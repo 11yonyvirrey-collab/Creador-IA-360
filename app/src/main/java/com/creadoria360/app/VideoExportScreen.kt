@@ -1,6 +1,7 @@
 package com.creadoria360.app
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -8,24 +9,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import java.io.File
 
 @Composable
@@ -34,36 +25,59 @@ internal fun VideoExportScreen(context: Context) {
     val title = prefs.getString("draft_name", "Mi video") ?: "Mi video"
     val script = prefs.getString("script", "") ?: ""
     val durationText = prefs.getString("duration", "30 segundos") ?: "30 segundos"
-    val seconds = when {
-        durationText.startsWith("15") -> 15
-        durationText.startsWith("60") -> 60
-        else -> 30
+    val seconds = when { durationText.startsWith("15") -> 15; durationText.startsWith("60") -> 60; else -> 30 }
+    val savedUris = remember {
+        runCatching {
+            val array = JSONArray(prefs.getString("storyboard_image_uris_v1", "[]") ?: "[]")
+            buildList { for (i in 0 until array.length()) add(Uri.parse(array.getString(i))) }
+        }.getOrDefault(emptyList())
     }
+    var imageUris by remember { mutableStateOf(savedUris) }
     val scope = rememberCoroutineScope()
     var progress by remember { mutableIntStateOf(0) }
     var working by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Prepara un guion en Crear y después vuelve aquí para exportarlo.") }
-    val exportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("video/mp4")
-    ) { uri: Uri? ->
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { selected: List<Uri> ->
+        if (selected.isNotEmpty()) {
+            val accepted = selected.take(12)
+            accepted.forEach { uri ->
+                runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            }
+            imageUris = accepted
+            prefs.edit().putString("storyboard_image_uris_v1", JSONArray().apply { accepted.forEach { put(it.toString()) } }.toString()).apply()
+            status = "Se guardaron ${accepted.size} imagen(es) para las escenas. Se asignan en orden."
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri: Uri? ->
         if (uri != null && script.isNotBlank()) {
             scope.launch {
                 working = true
                 progress = 0
-                status = "Preparando video en este dispositivo…"
+                status = "Preparando imágenes y video en este dispositivo…"
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
+                        val sceneBitmaps = imageUris.mapNotNull { imageUri ->
+                            runCatching {
+                                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                context.contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                                val sample = maxOf(1, minOf(bounds.outWidth / 720, bounds.outHeight / 900))
+                                val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                                context.contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it, null, options) }
+                            }.getOrNull()
+                        }
                         val temp = File(context.cacheDir, "creador360-render-${System.currentTimeMillis()}.mp4")
                         try {
-                            LocalVideoRenderer.render(temp, title, script, seconds) { value ->
+                            LocalVideoRenderer.render(temp, title, script, seconds, sceneImages = sceneBitmaps) { value ->
                                 scope.launch(Dispatchers.Main.immediate) { progress = value }
                             }
-                            context.contentResolver.openOutputStream(uri)?.use { output ->
-                                temp.inputStream().use { input -> input.copyTo(output) }
-                            } ?: error("No se pudo abrir el archivo de destino.")
-                            "MP4 exportado correctamente."
+                            context.contentResolver.openOutputStream(uri)?.use { output -> temp.inputStream().use { it.copyTo(output) } }
+                                ?: error("No se pudo abrir el archivo de destino.")
+                            "MP4 exportado correctamente con ${sceneBitmaps.size} imagen(es) de escena."
                         } finally {
                             temp.delete()
+                            sceneBitmaps.forEach { it.recycle() }
                         }
                     }
                 }
@@ -78,8 +92,23 @@ internal fun VideoExportScreen(context: Context) {
         Text("Convierte el guion guardado en un MP4 vertical de ${seconds} segundos, procesado localmente y sin claves de API.")
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Primera versión del motor")
-                Text("Incluye tarjetas animadas con el título y los nombres de las escenas. Todavía no genera imágenes cinematográficas, clips IA, voces ni música.")
+                Text("Storyboard con imágenes")
+                Text("Elige hasta 12 imágenes de tu dispositivo. Se asignan en orden a las escenas y se integran en el MP4. Los archivos originales no se modifican.")
+                Text("Imágenes seleccionadas: ${imageUris.size}")
+                OutlinedButton(onClick = { imagePicker.launch(arrayOf("image/*")) }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("🖼️ Elegir imágenes para escenas") }
+                if (imageUris.isNotEmpty()) {
+                    OutlinedButton(onClick = {
+                        imageUris = emptyList()
+                        prefs.edit().remove("storyboard_image_uris_v1").apply()
+                        status = "Se quitaron las imágenes asignadas. Los archivos originales no se borraron."
+                    }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text("Quitar imágenes asignadas") }
+                }
+            }
+        }
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Motor local de video")
+                Text("Genera tarjetas animadas con título y escenas. Con imágenes seleccionadas, muestra una imagen por escena. Todavía no genera clips IA, voces ni música.")
                 Text(if (script.isBlank()) "No hay guion guardado. Ve a Crear y pulsa «Preparar guion y escenas»." else "Guion listo: ${title.ifBlank { "Mi video" }}")
             }
         }
@@ -87,16 +116,10 @@ internal fun VideoExportScreen(context: Context) {
             LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
             Text("Renderizando: $progress%")
         }
-        Button(
-            onClick = { exportLauncher.launch("${title.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "creador360" }}.mp4") },
-            enabled = script.isNotBlank() && !working,
-            modifier = Modifier.fillMaxWidth()
-        ) { Text(if (working) "Renderizando…" else "🎬 Exportar video MP4") }
-        OutlinedButton(
-            onClick = { status = "El exportador trabaja sin conexión. La generación de imágenes, voces y clips IA será una etapa posterior." },
-            enabled = !working,
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Detalles de esta versión") }
+        Button(onClick = { exportLauncher.launch("${title.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "creador360" }}.mp4") },
+            enabled = script.isNotBlank() && !working, modifier = Modifier.fillMaxWidth()) {
+            Text(if (working) "Renderizando…" else "🎬 Exportar video MP4")
+        }
         Text(status, color = MaterialTheme.colorScheme.primary)
     }
 }
