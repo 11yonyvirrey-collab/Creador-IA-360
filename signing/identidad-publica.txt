@@ -1,7 +1,7 @@
 Creador IA 360 — identidad pública de Android
 applicationId: com.creadoria360.app
-versionName de referencia: 1.7.0
-versionCode de referencia: 7
+versionName de referencia: 1.8.0
+versionCode de referencia: 8
 SHA-256 del certificado de firma: PENDIENTE DE VERIFICAR CON EL APK ORIGINAL O KEYSTORE ORIGINAL
 
 IMPORTANTE:
