@@ -189,6 +189,8 @@ fun VideoCreatorApp() {
     var projectsMenuExpanded by remember { mutableStateOf(false) }
     var selectedSection by remember { mutableStateOf("Crear") }
     var styleMenuExpanded by remember { mutableStateOf(false) }
+    val scriptScope = rememberCoroutineScope()
+    var generatingScript by remember { mutableStateOf(false) }
 
     // Respalda automáticamente el borrador actual en el dispositivo.
     LaunchedEffect(projectName, prompt, style, duration, voice, script) {
@@ -336,36 +338,51 @@ fun VideoCreatorApp() {
                 }
                 Button(
                     onClick = {
-                        val voiceSetting = if (voice) "Español mexicano (pendiente de sintetizar)" else "Sin voz"
-                        script = listOf(
-                            "TÍTULO: $projectName",
-                            "IDEA: $prompt",
-                            "PERSONAJES: Mario La Mireya, Mamá Luchó y el Tijuanado",
-                            "ESTILO VISUAL: $style",
-                            "DURACIÓN OBJETIVO: $duration",
-                            "VOZ: $voiceSetting",
-                            "",
-                            "ESCENA 1 — PRESENTACIÓN",
-                            "Los tres traileros recorren una carretera de México. Se presenta el viaje y su amistad.",
-                            "",
-                            "ESCENA 2 — COMEDIA",
-                            "Mario La Mireya y Mamá Luchó discuten por quién eligió la ruta. El Tijuanado hace un comentario que los hace reír.",
-                            "",
-                            "ESCENA 3 — PROBLEMA",
-                            "Ven una señal de advertencia y deben detenerse para revisar qué sucede más adelante.",
-                            "",
-                            "ESCENA 4 — FINAL",
-                            "Los tres resuelven el problema trabajando en equipo. Cierran con una broma y anuncian la próxima aventura.",
-                            "",
-                            "DIÁLOGOS:",
-                            "Mario La Mireya: ¡Yo les dije que esta carretera tenía sorpresas!",
-                            "Mamá Luchó: ¡Pues la próxima vez yo voy manejando!",
-                            "El Tijuanado: ¡Primero lleguemos, que todavía falta mucho camino!"
-                        ).joinToString("\n")
-                        status = "Guion preparado. Guarda el proyecto para conservar una copia en Mis proyectos."
+                        if (prompt.isBlank()) {
+                            status = "Describe primero la historia que quieres crear."
+                        } else {
+                            generatingScript = true
+                            status = "Creando escenas y diálogos diferentes…"
+                            scriptScope.launch {
+                                val selectedEngine = AiEngine.values().firstOrNull {
+                                    it.name == (prefs.getString("ai_engine", "AUTO") ?: "AUTO")
+                                } ?: AiEngine.AUTO
+                                val backendUrl = prefs.getString("gemini_backend_url", "") ?: ""
+                                val token = runCatching {
+                                    BackendTokenStore.getOrMigrate(context, prefs)
+                                }.getOrDefault("")
+                                val remote = if (backendUrl.isNotBlank() && selectedEngine != AiEngine.LOCAL) {
+                                    runCatching {
+                                        AiOrchestrator.execute(
+                                            selected = selectedEngine,
+                                            backendUrl = backendUrl,
+                                            task = AiTask.SCRIPT,
+                                            userInput = "Escribe un guion original para el proyecto '$projectName'. Idea: $prompt. Estilo: $style. Duración: $duration. Crea cuatro escenas con acciones y diálogos completos, distintos entre sí y específicos de la situación. Cada personaje debe tener voz propia. Evita repetir frases o usar diálogos genéricos. Español mexicano.",
+                                            accessToken = token
+                                        )
+                                    }.getOrNull()?.takeIf {
+                                        it.result.engine != AiEngine.LOCAL && !it.result.usedFallback
+                                    }
+                                } else null
+                                script = remote?.result?.text?.take(12_000) ?: LocalScriptGenerator.generate(
+                                    title = projectName,
+                                    idea = prompt,
+                                    style = style,
+                                    duration = duration,
+                                    voice = voice
+                                )
+                                status = if (remote != null) {
+                                    "Guion generado con ${remote.result.engine.label}. Revisa y guarda tu proyecto."
+                                } else {
+                                    "Guion local con variaciones creado. Para diálogos más profundos, configura Gemini en Equipo IA. Guarda tu proyecto."
+                                }
+                                generatingScript = false
+                            }
+                        }
                     },
+                    enabled = !generatingScript,
                     modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)
-                ) { Text("✨ Preparar guion y escenas", fontSize = 16.sp) }
+                ) { Text(if (generatingScript) "Creando guion…" else "✨ Preparar guion y escenas", fontSize = 16.sp) }
 
                 OutlinedButton(onClick = { saveNamedProject() }, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp)) {
                     Text("💾 Guardar proyecto")
