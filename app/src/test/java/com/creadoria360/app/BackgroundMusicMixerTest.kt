@@ -59,6 +59,36 @@ class BackgroundMusicMixerTest {
         assertTrue(kotlin.math.abs(samples.short.toInt()) <= 2)
     }
 
+    @Test
+    fun clipsMixedSamplesInsteadOfOverflowing() {
+        val narration = wav("voice.wav", 8_000, 1, shortArrayOf(30_000, -32_000))
+        val music = wav("music.wav", 8_000, 1, shortArrayOf(30_000, -32_000))
+        val output = File(temporaryFolder.root, "clipped.wav")
+
+        BackgroundMusicMixer.mixToWav(narration, music, output, 1f, 1)
+
+        val samples = ByteBuffer.wrap(output.readBytes(), 44, output.length().toInt() - 44)
+            .order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(Short.MAX_VALUE.toInt(), samples.short.toInt())
+        assertEquals(-Short.MAX_VALUE.toInt(), samples.short.toInt())
+    }
+
+    @Test
+    fun padsShortNarrationWithSilenceToMatchVideoDuration() {
+        val narration = wav("voice.wav", 8_000, 1, shortArrayOf(10_000, -10_000))
+        val music = wav("music.wav", 16_000, 1, shortArrayOf(0, 0))
+        val output = File(temporaryFolder.root, "padded.wav")
+
+        BackgroundMusicMixer.mixToWav(narration, music, output, 0f, 1)
+
+        val data = output.readBytes()
+        assertEquals(8_000 * 2 + 44, data.size)
+        val samples = ByteBuffer.wrap(data, 44, data.size - 44).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(9_999, samples.short.toInt())
+        assertEquals(-9_999, samples.short.toInt())
+        repeat(8_000 - 2) { assertEquals(0, samples.short.toInt()) }
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsMusicVolumeOutsideSupportedRange() {
         val music = wav("music.wav", 8_000, 1, shortArrayOf(1, 2))
