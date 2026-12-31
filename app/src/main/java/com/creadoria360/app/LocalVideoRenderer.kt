@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.media.MediaCodec
 import android.media.MediaFormat
@@ -131,7 +132,7 @@ internal object LocalVideoRenderer {
             val left = panel.centerX() - image.width * scale / 2f
             val top = panel.centerY() - image.height * scale / 2f
             canvas.save()
-            canvas.clipRoundRect(panel, 32f, 32f)
+            canvas.clipPath(Path().apply { addRoundRect(panel, 32f, 32f, Path.Direction.CW) })
             canvas.translate(left, top)
             canvas.scale(scale, scale)
             canvas.drawBitmap(image, 0f, 0f, paint)
