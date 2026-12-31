@@ -798,22 +798,40 @@ private fun CineStudioScreen() {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Biblioteca de producciones independientes", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Text("Guarda varias películas y miniseries sin mezclar sus personajes, biblias, materiales ni planes de rodaje. Guardar actualiza la copia con el mismo título; los demás títulos se conservan.", fontSize = 12.sp, color = Color.Gray)
-            val libraryEntries = remember(productionLibraryRaw) {
+            val parsedLibrary = remember(productionLibraryRaw) {
                 runCatching {
                     val array = JSONArray(productionLibraryRaw)
-                    buildList { for (index in 0 until array.length()) array.optJSONObject(index)?.let { add(JSONObject(it.toString())) } }
-                }.getOrDefault(emptyList())
+                    buildList {
+                        for (index in 0 until array.length()) {
+                            val item = array.optJSONObject(index) ?: error("Entrada de biblioteca inválida")
+                            require(item.optString("title").isNotBlank() && item.optJSONObject("data") != null) {
+                                "La entrada no contiene título y datos de producción válidos"
+                            }
+                            add(JSONObject(item.toString()))
+                        }
+                    }
+                }
             }
+            val libraryReadError = parsedLibrary.isFailure
+            val libraryEntries = parsedLibrary.getOrDefault(emptyList())
             Button(onClick = { saveProductionToLibrary() }, modifier = Modifier.fillMaxWidth()) {
                 Text("💾 Guardar esta producción en la biblioteca")
             }
-            ExposedDropdownMenuBox(expanded = productionLibraryExpanded, onExpandedChange = { productionLibraryExpanded = !productionLibraryExpanded }) {
+            ExposedDropdownMenuBox(
+                expanded = productionLibraryExpanded && !libraryReadError,
+                onExpandedChange = { if (!libraryReadError) productionLibraryExpanded = !productionLibraryExpanded }
+            ) {
                 OutlinedTextField(
-                    value = if (libraryEntries.isEmpty()) "Todavía no hay producciones guardadas" else "Abrir producción guardada (${libraryEntries.size})",
-                    onValueChange = {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(),
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(productionLibraryExpanded) }
+                    value = when {
+                        libraryReadError -> "Biblioteca no legible: recupera un respaldo JSON"
+                        libraryEntries.isEmpty() -> "Todavía no hay producciones guardadas"
+                        else -> "Abrir producción guardada (${libraryEntries.size})"
+                    },
+                    onValueChange = {}, readOnly = true, enabled = !libraryReadError,
+                    modifier = Modifier.menuAnchor().fillMaxWidth(),
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(productionLibraryExpanded && !libraryReadError) }
                 )
-                ExposedDropdownMenu(expanded = productionLibraryExpanded, onDismissRequest = { productionLibraryExpanded = false }) {
+                ExposedDropdownMenu(expanded = productionLibraryExpanded && !libraryReadError, onDismissRequest = { productionLibraryExpanded = false }) {
                     libraryEntries.forEach { entry ->
                         DropdownMenuItem(
                             text = { Text(entry.optString("title", "Producción sin título")) },
@@ -821,6 +839,12 @@ private fun CineStudioScreen() {
                         )
                     }
                 }
+            }
+            if (libraryReadError) {
+                Text(
+                    "La biblioteca contiene datos dañados o incompletos. No se abrirá ni se sobrescribirá automáticamente; recupera un respaldo JSON válido.",
+                    fontSize = 12.sp, color = Color(0xFFB45309)
+                )
             }
             Text(libraryStatus, fontSize = 12.sp, color = Purple)
             Text("La biblioteca se guarda en este dispositivo. Usa también el respaldo JSON para copiarla fuera del teléfono.", fontSize = 11.sp, color = Color.Gray)
