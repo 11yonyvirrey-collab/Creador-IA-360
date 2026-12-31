@@ -81,7 +81,7 @@ internal object BackgroundMusicMixer {
         return wav ?: decodeWithAndroid(file)
     }
 
-    private fun readPcmWav(file: File): Pcm {
+    private fun readPcmWav(file: File): Pcm? {
         val data = file.readBytes()
         if (data.size < 45 || String(data, 0, 4, Charsets.US_ASCII) != "RIFF" ||
             String(data, 8, 4, Charsets.US_ASCII) != "WAVE") return null
