@@ -539,6 +539,7 @@ private fun CineStudioScreen() {
                     put("schemaVersion", 1)
                     put("title", title); put("formatType", format); put("genre", genre)
                     put("episodes", episodes); put("premise", premise); put("characters", characters)
+                    put("sceneBudgetEstimate", sceneBudgetEstimate)
                     put("masterBible", masterBible); put("continuityNotes", continuityNotes)
                     put("episodeFocus", episodeFocus); put("productionPlan", productionPlan); put("shootingCalendar", shootingCalendar)
                     put("budgetLimit", budgetLimit); put("expenseLog", expenseLog); put("sceneBudgetEstimate", sceneBudgetEstimate)
@@ -558,36 +559,93 @@ private fun CineStudioScreen() {
     ) { uri: Uri? ->
         if (uri != null) {
             runCatching {
-                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                    ?: error("No se pudo leer el archivo.")
+                val raw = context.contentResolver.openInputStream(uri)?.use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= 2 * 1024 * 1024) { "La copia supera el límite de 2 MB." }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray().toString(Charsets.UTF_8)
+                } ?: error("No se pudo leer el archivo.")
                 val backup = JSONObject(raw)
                 require(backup.optString("format") == "creador-ia-360-cine-production") { "El archivo no es una copia de Cine IA Studio." }
                 require(backup.optInt("schemaVersion") == 1) { "Versión de copia no compatible." }
-                title = backup.optString("title", title); format = backup.optString("formatType", format)
-                genre = backup.optString("genre", genre); episodes = backup.optString("episodes", episodes)
-                premise = backup.optString("premise", ""); characters = backup.optString("characters", "")
-                masterBible = backup.optString("masterBible", ""); continuityNotes = backup.optString("continuityNotes", "")
-                episodeFocus = backup.optString("episodeFocus", ""); productionPlan = backup.optString("productionPlan", "")
-                shootingCalendar = backup.optString("shootingCalendar", "")
-                budgetLimit = backup.optString("budgetLimit", "0"); expenseLog = backup.optString("expenseLog", "")
-                sceneBudgetEstimate = backup.optString("sceneBudgetEstimate", "")
-                castingPlan = backup.optString("castingPlan", "")
-                directorLog = backup.optString("directorLog", "")
-                postProductionPlan = backup.optString("postProductionPlan", "")
-                soundDesignPlan = backup.optString("soundDesignPlan", "")
-                voiceDubbingPlan = backup.optString("voiceDubbingPlan", "")
-                musicScorePlan = backup.optString("musicScorePlan", "")
-                trailerPromoPlan = backup.optString("trailerPromoPlan", "")
-                posterArtPlan = backup.optString("posterArtPlan", "")
-                socialBrandKit = backup.optString("socialBrandKit", "")
-                resourcePlan = backup.optString("resourcePlan", ""); freeAlternatives = backup.optString("freeAlternatives", "")
-                result = backup.optString("outline", ""); ideas = backup.optString("ideas", "")
+
+                // Validate the complete document before changing any visible or persisted project data.
+                val stringKeys = listOf(
+                    "title", "formatType", "genre", "episodes", "premise", "characters",
+                    "masterBible", "continuityNotes", "episodeFocus", "productionPlan",
+                    "shootingCalendar", "budgetLimit", "expenseLog", "sceneBudgetEstimate",
+                    "resourcePlan", "freeAlternatives", "castingPlan", "directorLog",
+                    "postProductionPlan", "soundDesignPlan", "voiceDubbingPlan", "musicScorePlan",
+                    "trailerPromoPlan", "posterArtPlan", "socialBrandKit", "outline", "ideas"
+                )
+                stringKeys.forEach { key ->
+                    if (backup.has(key)) require(backup.isNull(key) || backup.opt(key) is String) {
+                        "El campo '$key' tiene un formato inválido."
+                    }
+                }
+                val restoredStrings = stringKeys.associateWith { key ->
+                    if (backup.has(key) && !backup.isNull(key)) backup.getString(key) else ""
+                }
+                val savedArtifacts = backup.optJSONObject("artifacts")
+                    ?: error("La copia no contiene una biblioteca de materiales válida.")
+                require(savedArtifacts.length() <= 500) { "La copia contiene demasiados materiales." }
+                val restoredArtifacts = linkedMapOf<String, String>()
+                val artifactKeys = savedArtifacts.keys()
+                while (artifactKeys.hasNext()) {
+                    val key = artifactKeys.next()
+                    require(key.isNotBlank() && key.length <= 120) { "Hay un nombre de material inválido." }
+                    val value = savedArtifacts.opt(key)
+                    require(value is String) { "El material '$key' no contiene texto válido." }
+                    restoredArtifacts[key] = value
+                }
+                val savedStages = backup.optJSONObject("stageProgress")
+                    ?: error("La copia no contiene el progreso de producción.")
+                val restoredStages = productionStages.associateWith { stage ->
+                    if (!savedStages.has(stage)) false
+                    else {
+                        val value = savedStages.opt(stage)
+                        require(value is Boolean) { "El progreso de '$stage' tiene un formato inválido." }
+                        value
+                    }
+                }
+
+                title = restoredStrings.getValue("title").ifBlank { "Mi producción" }
+                format = restoredStrings.getValue("formatType").ifBlank { "Miniserie" }
+                genre = restoredStrings.getValue("genre")
+                episodes = restoredStrings.getValue("episodes")
+                premise = restoredStrings.getValue("premise")
+                characters = restoredStrings.getValue("characters")
+                masterBible = restoredStrings.getValue("masterBible")
+                continuityNotes = restoredStrings.getValue("continuityNotes")
+                episodeFocus = restoredStrings.getValue("episodeFocus")
+                productionPlan = restoredStrings.getValue("productionPlan")
+                shootingCalendar = restoredStrings.getValue("shootingCalendar")
+                budgetLimit = restoredStrings.getValue("budgetLimit").ifBlank { "0" }
+                expenseLog = restoredStrings.getValue("expenseLog")
+                sceneBudgetEstimate = restoredStrings.getValue("sceneBudgetEstimate")
+                castingPlan = restoredStrings.getValue("castingPlan")
+                directorLog = restoredStrings.getValue("directorLog")
+                postProductionPlan = restoredStrings.getValue("postProductionPlan")
+                soundDesignPlan = restoredStrings.getValue("soundDesignPlan")
+                voiceDubbingPlan = restoredStrings.getValue("voiceDubbingPlan")
+                musicScorePlan = restoredStrings.getValue("musicScorePlan")
+                trailerPromoPlan = restoredStrings.getValue("trailerPromoPlan")
+                posterArtPlan = restoredStrings.getValue("posterArtPlan")
+                socialBrandKit = restoredStrings.getValue("socialBrandKit")
+                resourcePlan = restoredStrings.getValue("resourcePlan")
+                freeAlternatives = restoredStrings.getValue("freeAlternatives")
+                result = restoredStrings.getValue("outline")
+                ideas = restoredStrings.getValue("ideas")
                 artifacts.clear()
-                val savedArtifacts = backup.optJSONObject("artifacts") ?: JSONObject()
-                val keys = savedArtifacts.keys()
-                while (keys.hasNext()) { val key = keys.next(); artifacts[key] = savedArtifacts.optString(key) }
-                val savedStages = backup.optJSONObject("stageProgress") ?: JSONObject()
-                productionStages.forEach { completedStages[it] = savedStages.optBoolean(it, false) }
+                artifacts.putAll(restoredArtifacts)
+                productionStages.forEach { completedStages[it] = restoredStages[it] == true }
                 persist()
                 prefs.edit().putString("cine_stage_progress_v1", JSONObject().apply {
                     productionStages.forEach { put(it, completedStages[it] == true) }
