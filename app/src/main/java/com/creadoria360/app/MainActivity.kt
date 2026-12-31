@@ -539,7 +539,6 @@ private fun CineStudioScreen() {
                     put("schemaVersion", 1)
                     put("title", title); put("formatType", format); put("genre", genre)
                     put("episodes", episodes); put("premise", premise); put("characters", characters)
-                    put("sceneBudgetEstimate", sceneBudgetEstimate)
                     put("masterBible", masterBible); put("continuityNotes", continuityNotes)
                     put("episodeFocus", episodeFocus); put("productionPlan", productionPlan); put("shootingCalendar", shootingCalendar)
                     put("budgetLimit", budgetLimit); put("expenseLog", expenseLog); put("sceneBudgetEstimate", sceneBudgetEstimate)
@@ -661,7 +660,7 @@ private fun CineStudioScreen() {
         put("title", title); put("formatType", format); put("genre", genre); put("episodes", episodes)
         put("premise", premise); put("characters", characters); put("masterBible", masterBible)
         put("continuityNotes", continuityNotes); put("episodeFocus", episodeFocus)
-        put("productionPlan", productionPlan); put("shootingCalendar", shootingCalendar); put("budgetLimit", budgetLimit); put("expenseLog", expenseLog)
+        put("productionPlan", productionPlan); put("shootingCalendar", shootingCalendar); put("budgetLimit", budgetLimit); put("expenseLog", expenseLog); put("sceneBudgetEstimate", sceneBudgetEstimate)
         put("resourcePlan", resourcePlan); put("freeAlternatives", freeAlternatives); put("castingPlan", castingPlan); put("directorLog", directorLog); put("postProductionPlan", postProductionPlan); put("soundDesignPlan", soundDesignPlan)
         put("voiceDubbingPlan", voiceDubbingPlan); put("musicScorePlan", musicScorePlan); put("trailerPromoPlan", trailerPromoPlan); put("posterArtPlan", posterArtPlan); put("socialBrandKit", socialBrandKit)
         put("outline", result); put("ideas", ideas)
@@ -670,22 +669,37 @@ private fun CineStudioScreen() {
     }
     fun saveProductionToLibrary() {
         val cleanTitle = title.trim().ifBlank { "Producción sin título" }
-        val entries = runCatching { JSONArray(productionLibraryRaw) }.getOrDefault(JSONArray())
+        val entries = runCatching { JSONArray(productionLibraryRaw) }.getOrElse {
+            libraryStatus = "La biblioteca no se pudo validar. No se guardó nada para proteger tus producciones; exporta o recupera un respaldo JSON antes de continuar."
+            return
+        }
+        for (index in 0 until entries.length()) {
+            val item = entries.optJSONObject(index)
+            if (item == null || item.optString("title").isBlank() || item.optJSONObject("data") == null) {
+                libraryStatus = "La biblioteca contiene una entrada incompleta. No se modificó ningún dato; revisa o recupera un respaldo JSON."
+                return
+            }
+        }
         val snapshot = currentProductionSnapshot().put("title", cleanTitle)
         val updated = JSONArray()
         var replaced = false
         for (index in 0 until entries.length()) {
-            val item = entries.optJSONObject(index) ?: continue
-            if (item.optString("title").equals(cleanTitle, ignoreCase = true)) {
-                if (!replaced) {
-                    updated.put(JSONObject().put("title", cleanTitle).put("savedAt", System.currentTimeMillis()).put("data", snapshot))
-                    replaced = true
-                }
-            } else updated.put(item)
+            val item = entries.getJSONObject(index)
+            if (!replaced && item.optString("title").equals(cleanTitle, ignoreCase = true)) {
+                updated.put(JSONObject().put("title", cleanTitle).put("savedAt", System.currentTimeMillis()).put("data", snapshot))
+                replaced = true
+            } else {
+                // Keep every other entry, including same-title duplicates, intact.
+                updated.put(item)
+            }
         }
         if (!replaced) updated.put(JSONObject().put("title", cleanTitle).put("savedAt", System.currentTimeMillis()).put("data", snapshot))
-        productionLibraryRaw = updated.toString()
-        prefs.edit().putString("cine_productions_library_v1", productionLibraryRaw).apply()
+        val serialized = updated.toString()
+        if (!prefs.edit().putString("cine_productions_library_v1", serialized).commit()) {
+            libraryStatus = "No se pudo guardar la biblioteca en el dispositivo. El contenido anterior se conserva."
+            return
+        }
+        productionLibraryRaw = serialized
         libraryStatus = "«$cleanTitle» guardada en la biblioteca. ${updated.length()} producción(es) independientes."
     }
     fun openProductionFromLibrary(entry: JSONObject) {
