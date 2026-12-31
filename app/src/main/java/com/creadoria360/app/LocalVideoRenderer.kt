@@ -30,7 +30,7 @@ internal object LocalVideoRenderer {
         val scenes = sceneStarts.mapIndexed { index, start ->
             val end = sceneStarts.getOrNull(index + 1) ?: scriptLines.size
             val description = scriptLines.subList(start + 1, end)
-                .takeWhile { it.isNotBlank() && !it.startsWith("DIÁLOGOS", ignoreCase = true) }
+                .filter { it.isNotBlank() && !it.startsWith("DIÁLOGOS", ignoreCase = true) }
                 .joinToString(" ")
             if (description.isBlank()) scriptLines[start] else "${scriptLines[start]}\\n$description"
         }.ifEmpty { listOf("ESCENA 1 — HISTORIA\\n${script.take(500)}") }
