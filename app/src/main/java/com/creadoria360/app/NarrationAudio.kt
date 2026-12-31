@@ -212,7 +212,9 @@ internal object NarrationAudio {
                 audio.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == "audio/mp4a-latm"
             } ?: error("No se pudo crear la pista AAC de narración.")
             val videoFormat = video.getTrackFormat(videoTrack)
-            val maxDuration = runCatching { videoFormat.getLong(MediaFormat.KEY_DURATION) }.getOrDefault(Long.MAX_VALUE)
+            // Encoded video formats may expose KEY_DURATION as zero or an estimate.
+            // Using that value to trim audio can silently discard the entire soundtrack.
+            // Both audio sources are already prepared for the selected video duration.
             video.selectTrack(videoTrack)
             audio.selectTrack(audioTrack)
             val outVideoTrack = muxer.addTrack(videoFormat)
@@ -231,7 +233,7 @@ internal object NarrationAudio {
                 val useVideo = videoTime <= audioTime
                 val extractor = if (useVideo) video else audio
                 val time = if (useVideo) videoTime else audioTime
-                if (time < 0 || (!useVideo && time >= maxDuration)) {
+                if (time < 0) {
                     if (useVideo) videoDone = true else audioDone = true
                     continue
                 }
