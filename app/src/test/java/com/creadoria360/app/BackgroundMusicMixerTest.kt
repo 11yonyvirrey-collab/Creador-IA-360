@@ -1,0 +1,94 @@
+package com.creadoria360.app
+
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class BackgroundMusicMixerTest {
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
+    @Test
+    fun writesValidPcmWavAndLoopsMusicToRequestedDuration() {
+        val music = wav("music.wav", 8_000, 1, shortArrayOf(16_384, -16_384))
+        val output = File(temporaryFolder.root, "mixed.wav")
+
+        BackgroundMusicMixer.mixToWav(null, music, output, 0.5f, 1)
+
+        val data = output.readBytes()
+        assertEquals("RIFF", String(data, 0, 4, Charsets.US_ASCII))
+        assertEquals("WAVE", String(data, 8, 4, Charsets.US_ASCII))
+        assertEquals(8_000, ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).getInt(24))
+        assertEquals(8_000 * 2 + 44, data.size)
+        val samples = ByteBuffer.wrap(data, 44, data.size - 44).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(8_191, samples.short.toInt())
+        assertEquals(-8_191, samples.short.toInt())
+        assertEquals(8_191, samples.short.toInt())
+        assertEquals(-8_191, samples.short.toInt())
+    }
+
+    @Test
+    fun zeroMusicVolumeKeepsNarrationUnchanged() {
+        val narration = wav("voice.wav", 8_000, 1, shortArrayOf(-12_000, 6_000))
+        val music = wav("music.wav", 8_000, 1, shortArrayOf(20_000, 20_000))
+        val output = File(temporaryFolder.root, "voice-only.wav")
+
+        BackgroundMusicMixer.mixToWav(narration, music, output, 0f, 1)
+
+        val samples = ByteBuffer.wrap(output.readBytes(), 44, output.length().toInt() - 44)
+            .order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(-11_999, samples.short.toInt())
+        assertEquals(5_999, samples.short.toInt())
+    }
+
+    @Test
+    fun mixesNarrationAndMusicAtIndependentVolume() {
+        val narration = wav("voice.wav", 8_000, 1, shortArrayOf(-8_192, -8_192))
+        val music = wav("music.wav", 8_000, 1, shortArrayOf(16_384, 16_384))
+        val output = File(temporaryFolder.root, "combined.wav")
+
+        BackgroundMusicMixer.mixToWav(narration, music, output, 0.5f, 1)
+
+        val samples = ByteBuffer.wrap(output.readBytes(), 44, output.length().toInt() - 44)
+            .order(ByteOrder.LITTLE_ENDIAN)
+        assertTrue(kotlin.math.abs(samples.short.toInt()) <= 2)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsMusicVolumeOutsideSupportedRange() {
+        val music = wav("music.wav", 8_000, 1, shortArrayOf(1, 2))
+        BackgroundMusicMixer.mixToWav(null, music, File(temporaryFolder.root, "out.wav"), 1.1f, 1)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNonWavInput() {
+        val invalid = File(temporaryFolder.root, "invalid.wav").apply { writeText("not audio") }
+        BackgroundMusicMixer.mixToWav(null, invalid, File(temporaryFolder.root, "out.wav"), 0.2f, 1)
+    }
+
+    private fun wav(name: String, sampleRate: Int, channels: Int, samples: ShortArray): File {
+        val pcmSize = samples.size * 2
+        val bytes = ByteBuffer.allocate(44 + pcmSize).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray(Charsets.US_ASCII))
+            putInt(36 + pcmSize)
+            put("WAVE".toByteArray(Charsets.US_ASCII))
+            put("fmt ".toByteArray(Charsets.US_ASCII))
+            putInt(16)
+            putShort(1)
+            putShort(channels.toShort())
+            putInt(sampleRate)
+            putInt(sampleRate * channels * 2)
+            putShort((channels * 2).toShort())
+            putShort(16)
+            put("data".toByteArray(Charsets.US_ASCII))
+            putInt(pcmSize)
+            samples.forEach { putShort(it) }
+        }.array()
+        return File(temporaryFolder.root, name).apply { writeBytes(bytes) }
+    }
+}
