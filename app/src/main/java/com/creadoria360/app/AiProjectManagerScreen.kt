@@ -158,6 +158,10 @@ internal fun AiProjectManagerScreen(context: Context) {
                 Text("Panel general", fontWeight = FontWeight.Bold)
                 Text("Videos guardados: " + runCatching { JSONArray(prefs.getString("saved_projects_v1", "[]") ?: "[]").length() }.getOrDefault(0))
                 Text("Películas/miniseries: " + runCatching { JSONArray(prefs.getString("cine_productions_library_v1", "[]") ?: "[]").length() }.getOrDefault(0))
+                Text("Guiones: " + managerArrayCount(prefs, "production_scripts_v1") + " · Storyboard: " + managerArrayCount(prefs, "production_storyboard_shots_v1"))
+                Text("Continuidad: " + managerArrayCount(prefs, "production_continuity_records_v1") + " · Tareas de publicación: " + managerArrayCount(prefs, "publishing_work_tasks_v1"))
+                Text("Campañas: " + managerArrayCount(prefs, "publishing_campaigns_v1") + " · Cola de publicación: " + managerArrayCount(prefs, "publishing_queue_v1"))
+                Text("Presupuestos: " + managerArrayCount(prefs, "project_budgets_v1") + " · Patrocinios: " + managerArrayCount(prefs, "sponsorship_campaigns_v1"))
                 Text("Tareas: $completed de ${tasks.size} completadas")
                 LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                 OutlinedButton(onClick = { refreshKey++ }, modifier = Modifier.fillMaxWidth()) { Text("Actualizar proyectos") }
