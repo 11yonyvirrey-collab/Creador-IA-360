@@ -4,7 +4,7 @@ Backend Node.js 20+ compatible con el cliente Android de la rama `version-1.8.0`
 
 ## Rutas
 
-- `GET /health`: informa si hay token y proveedores configurados; nunca devuelve secretos.
+- `GET /health`: informa si hay token y proveedores configurados; nunca devuelve secretos. Cuando `APP_ACCESS_TOKEN` está configurado, también requiere `Authorization: Bearer APP_ACCESS_TOKEN`; sin token configurado permite comprobar que el servidor aún no está preparado.
 - `POST /api/gemini`: recibe `{ "prompt": "..." }`.
 - `POST /api/openai`: recibe `{ "prompt": "..." }`.
 

@@ -19,12 +19,18 @@ internal object GeminiBackendClient {
         }
         try {
             val code = connection.responseCode
-            if (code !in 200..299) throw IllegalStateException("El servidor respondió con HTTP $code.")
-            val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val json = JSONObject(body)
-            if (!json.optBoolean("ok", false)) throw IllegalStateException("El servidor no confirmó disponibilidad.")
-            if (!json.optBoolean("configured", false)) throw IllegalStateException("El servidor responde, pero faltan APP_ACCESS_TOKEN y al menos una clave de proveedor.")
-            val providers = json.optJSONObject("providers")
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val json = runCatching { JSONObject(body) }.getOrNull()
+            if (code !in 200..299) {
+                val message = json?.optString("error")?.takeIf { it.isNotBlank() }
+                    ?: "El servidor respondió con el código $code."
+                throw IllegalStateException(message)
+            }
+            val validJson = json ?: throw IllegalStateException("El servidor devolvió una respuesta no válida.")
+            if (!validJson.optBoolean("ok", false)) throw IllegalStateException("El servidor no confirmó disponibilidad.")
+            if (!validJson.optBoolean("configured", false)) throw IllegalStateException("El servidor responde, pero faltan APP_ACCESS_TOKEN y al menos una clave de proveedor.")
+            val providers = validJson.optJSONObject("providers")
             val gemini = providers?.optBoolean("gemini", false) ?: false
             val openai = providers?.optBoolean("openai", false) ?: false
             buildString {

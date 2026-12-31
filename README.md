@@ -13,7 +13,7 @@ Aplicación Android independiente para planificación y creación asistida de co
 - Java y Kotlin JVM target: 17
 - Gradle: 8.9
 
-La compilación Debug de GitHub Actions se ha completado correctamente en el commit `94b56db49b633e29b5cb8cc1688d3eaaadce6529`. Esto confirma la compilación, no una prueba de instalación o funcionamiento en un dispositivo físico.
+La compilación Debug de GitHub Actions #164 se completó correctamente en el commit `e773202454ff8d8b46d100e36231fd971f7b0428` (artefacto `Creador-IA-360-v1.8.0-debug`). Esto confirma la compilación, no una prueba de instalación o funcionamiento en un dispositivo físico.
 
 ## Áreas funcionales
 
@@ -53,7 +53,7 @@ Consulta [signing/README.md](signing/README.md) antes de configurar la firma. Nu
 ## Backend opcional para IA
 
 El backend Node.js se encuentra en `backend/`. Expone:
-- `GET /health`
+- `GET /health` (requiere el token de acceso cuando el servidor ya está configurado)
 - `POST /api/gemini`
 - `POST /api/openai`
 

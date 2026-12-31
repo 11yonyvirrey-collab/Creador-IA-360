@@ -138,6 +138,10 @@ async function askOpenAI(prompt) {
 
 const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && req.url === "/health") {
+    // Keep an unconfigured server diagnosable, but protect configuration status once a token exists.
+    if (accessToken && !authorized(req)) {
+      return send(res, 401, { error: "No autorizado. Revisa el token de acceso." });
+    }
     return send(res, 200, {
       ok: true,
       service: "creador-ia-360",
