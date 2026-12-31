@@ -54,14 +54,17 @@ internal fun VideoExportScreen(context: Context) {
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
                         val temp = File(context.cacheDir, "creador360-render-${System.currentTimeMillis()}.mp4")
-                        LocalVideoRenderer.render(temp, title, script, seconds) { value ->
-                            progress = value
+                        try {
+                            LocalVideoRenderer.render(temp, title, script, seconds) { value ->
+                                scope.launch(Dispatchers.Main.immediate) { progress = value }
+                            }
+                            context.contentResolver.openOutputStream(uri)?.use { output ->
+                                temp.inputStream().use { input -> input.copyTo(output) }
+                            } ?: error("No se pudo abrir el archivo de destino.")
+                            "MP4 exportado correctamente."
+                        } finally {
+                            temp.delete()
                         }
-                        context.contentResolver.openOutputStream(uri)?.use { output ->
-                            temp.inputStream().use { input -> input.copyTo(output) }
-                        } ?: error("No se pudo abrir el archivo de destino.")
-                        temp.delete()
-                        "MP4 exportado correctamente."
                     }
                 }
                 working = false
