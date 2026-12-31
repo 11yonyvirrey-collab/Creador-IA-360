@@ -40,7 +40,7 @@ async function startBackend(t, { token = "test-access-token" } = {}) {
     if (child.exitCode !== null) break;
     try {
       const response = await fetch(`${baseUrl}/health`, {
-        headers: { authorization: `Bearer ${token}` }
+        headers: token ? { authorization: `Bearer ${token}` } : {}
       });
       if (response.status === 200) {
         ready = true;
@@ -109,6 +109,26 @@ test("AI routes reject missing or incorrect access tokens", async t => {
     headers: { ...auth(token), "content-type": "application/json" },
     body: payload
   })).status, 503);
+});
+
+test("health remains available without an application access token", async t => {
+  const { baseUrl } = await startBackend(t, { token: "" });
+  const response = await fetch(`${baseUrl}/health`);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.configured, false);
+  assert.deepEqual(body.providers, { gemini: false, openai: false });
+});
+
+test("AI routes fail closed when the application access token is not configured", async t => {
+  const { baseUrl } = await startBackend(t, { token: "" });
+  const response = await fetch(`${baseUrl}/api/gemini`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ prompt: "This must not call any provider." })
+  });
+  assert.equal(response.status, 503);
 });
 
 test("AI routes require application/json", async t => {
