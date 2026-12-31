@@ -72,6 +72,20 @@ private data class CreatorProject(
     val script: String
 )
 
+private fun readBoundedUtf8(input: java.io.InputStream, maxBytes: Int): String {
+    val output = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(8 * 1024)
+    var totalBytes = 0
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        totalBytes += count
+        require(totalBytes <= maxBytes) { "El archivo supera el límite permitido de 2 MB." }
+        output.write(buffer, 0, count)
+    }
+    return output.toString(Charsets.UTF_8.name())
+}
+
 private fun readProjects(context: Context): List<CreatorProject> {
     val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .getString(PROJECTS_KEY, "[]") ?: "[]"
@@ -2799,34 +2813,61 @@ private fun SettingsScreen(context: Context, savedProjects: MutableList<CreatorP
     ) { uri: Uri? ->
         if (uri != null) {
             runCatching {
-                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                    ?: error("No se pudo leer el archivo.")
+                val raw = context.contentResolver.openInputStream(uri)?.use {
+                    readBoundedUtf8(it, 2 * 1024 * 1024)
+                } ?: error("No se pudo leer el archivo.")
                 val backup = JSONObject(raw)
                 require(backup.optString("format") == "creador-ia-360-project-backup") {
                     "El archivo no pertenece a una copia de Creador IA 360."
                 }
                 require(backup.optInt("schemaVersion") == 1) { "Versión de copia no compatible." }
                 val array = backup.optJSONArray("projects") ?: error("La copia no contiene proyectos.")
+                require(array.length() <= 500) { "La copia supera el límite de 500 proyectos." }
                 val imported = buildList {
                     for (i in 0 until array.length()) {
-                        val item = array.optJSONObject(i) ?: continue
-                        val name = item.optString("name").trim()
-                        if (name.isNotBlank()) add(CreatorProject(
+                        val item = array.optJSONObject(i)
+                            ?: error("El proyecto ${i + 1} no tiene un formato válido.")
+                        require(item.has("name") && item.opt("name") is String) {
+                            "El proyecto ${i + 1} no contiene un nombre válido."
+                        }
+                        val name = item.getString("name").trim()
+                        require(name.isNotBlank() && name.length <= 200) {
+                            "El nombre del proyecto ${i + 1} está vacío o supera 200 caracteres."
+                        }
+                        fun stringField(key: String, default: String, maxLength: Int): String {
+                            if (!item.has(key) || item.isNull(key)) return default
+                            val value = item.opt(key) as? String
+                                ?: error("El campo '$key' del proyecto ${i + 1} no es texto.")
+                            require(value.length <= maxLength) {
+                                "El campo '$key' del proyecto ${i + 1} supera el límite permitido."
+                            }
+                            return value
+                        }
+                        val voice = if (!item.has("voice") || item.isNull("voice")) true else {
+                            item.opt("voice") as? Boolean
+                                ?: error("El campo 'voice' del proyecto ${i + 1} no es válido.")
+                        }
+                        add(CreatorProject(
                             name = name,
-                            prompt = item.optString("prompt"),
-                            style = item.optString("style", "Cine realista"),
-                            duration = item.optString("duration", "30 segundos"),
-                            voice = item.optBoolean("voice", true),
-                            script = item.optString("script")
+                            prompt = stringField("prompt", "", 12_000),
+                            style = stringField("style", "Cine realista", 100),
+                            duration = stringField("duration", "30 segundos", 100),
+                            voice = voice,
+                            script = stringField("script", "", 50_000)
                         ))
                     }
                 }
-                require(imported.isNotEmpty() || array.length() == 0) { "No se encontraron proyectos válidos." }
+                for (i in imported.indices) {
+                    require(imported.take(i).none { it.name.equals(imported[i].name, ignoreCase = true) }) {
+                        "La copia contiene nombres de proyecto duplicados."
+                    }
+                }
                 val merged = readProjects(context).toMutableList()
                 imported.forEach { project ->
                     val index = merged.indexOfFirst { it.name.equals(project.name, ignoreCase = true) }
                     if (index >= 0) merged[index] = project else merged.add(project)
                 }
+                require(merged.size <= 1_000) { "La restauración superaría el límite de 1,000 proyectos." }
                 writeProjects(context, merged)
                 localSnapshotCount = readProjectSnapshotCount(context)
                 savedProjects.clear()
