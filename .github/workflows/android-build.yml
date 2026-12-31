@@ -62,6 +62,9 @@ jobs:
           chmod +x gradlew
           ./gradlew --version
 
+      - name: Run Android unit tests
+        run: ./gradlew --no-daemon --stacktrace -Pandroid.useAndroidX=true testDebugUnitTest
+
       - name: Build debug APK
         run: ./gradlew --no-daemon --stacktrace -Pandroid.useAndroidX=true assembleDebug
 
