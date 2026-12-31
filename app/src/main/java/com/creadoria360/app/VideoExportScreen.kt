@@ -35,6 +35,15 @@ internal fun VideoExportScreen(context: Context) {
     }
     var imageUris by remember { mutableStateOf(savedUris) }
     var narrationEnabled by remember { mutableStateOf(false) }
+    var musicUri by remember { mutableStateOf<Uri?>(null) }
+    var musicVolume by remember { mutableFloatStateOf(0.18f) }
+    val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { selected: Uri? ->
+        if (selected != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(selected, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            musicUri = selected
+            status = "Música seleccionada. Se validará que sea WAV PCM de 16 bits al exportar."
+        }
+    }
     val scope = rememberCoroutineScope()
     var progress by remember { mutableIntStateOf(0) }
     var working by remember { mutableStateOf(false) }
@@ -76,29 +85,46 @@ internal fun VideoExportScreen(context: Context) {
                         }
                         val temp = File(context.cacheDir, "creador360-render-${System.currentTimeMillis()}.mp4")
                         val wav = File(context.cacheDir, "creador360-narration-${System.currentTimeMillis()}.wav")
-                        val narrated = File(context.cacheDir, "creador360-narrated-${System.currentTimeMillis()}.mp4")
+                        val music = File(context.cacheDir, "creador360-music-${System.currentTimeMillis()}.wav")
+                        val mixed = File(context.cacheDir, "creador360-mix-${System.currentTimeMillis()}.wav")
+                        val narrated = File(context.cacheDir, "creador360-audio-video-${System.currentTimeMillis()}.mp4")
                         try {
                             LocalVideoRenderer.render(temp, title, script, seconds, sceneImages = sceneBitmaps) { value ->
                                 scope.launch(Dispatchers.Main.immediate) { progress = value }
                             }
-                            val finalVideo = if (includeNarration) {
-                                NarrationAudio.createNarration(context, script, wav)
-                                NarrationAudio.muxVideoWithNarration(temp, wav, narrated)
+                            if (includeNarration) NarrationAudio.createNarration(context, script, wav)
+                            val selectedMusic = musicUri
+                            val finalVideo = if (includeNarration || selectedMusic != null) {
+                                val audioToMux = if (selectedMusic != null) {
+                                    context.contentResolver.openInputStream(selectedMusic)?.use { input ->
+                                        music.outputStream().use { output -> input.copyTo(output) }
+                                    } ?: error("No se pudo leer el archivo de música.")
+                                    BackgroundMusicMixer.mixToWav(
+                                        narrationWav = if (includeNarration) wav else null,
+                                        musicWav = music,
+                                        outputWav = mixed,
+                                        musicVolume = musicVolume,
+                                        durationSeconds = seconds
+                                    )
+                                    mixed
+                                } else wav
+                                NarrationAudio.muxVideoWithNarration(temp, audioToMux, narrated)
                                 narrated
-                            } else {
-                                temp
-                            }
+                            } else temp
                             context.contentResolver.openOutputStream(uri)?.use { output ->
                                 finalVideo.inputStream().use { it.copyTo(output) }
                             } ?: error("No se pudo abrir el archivo de destino.")
-                            if (includeNarration) {
-                                "MP4 exportado con ${sceneBitmaps.size} imagen(es) y narración en español."
-                            } else {
-                                "MP4 exportado correctamente con ${sceneBitmaps.size} imagen(es) de escena."
+                            when {
+                                includeNarration && selectedMusic != null -> "MP4 exportado con narración y música de fondo."
+                                includeNarration -> "MP4 exportado con narración en español."
+                                selectedMusic != null -> "MP4 exportado con música de fondo."
+                                else -> "MP4 exportado correctamente con ${sceneBitmaps.size} imagen(es) de escena."
                             }
                         } finally {
                             temp.delete()
                             wav.delete()
+                            music.delete()
+                            mixed.delete()
                             narrated.delete()
                             sceneBitmaps.forEach { it.recycle() }
                         }
@@ -147,8 +173,34 @@ internal fun VideoExportScreen(context: Context) {
         }
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Música de fondo")
+                Text("Selecciona un archivo WAV PCM de 16 bits. La música se repite para cubrir la duración del video y se mezcla con la narración cuando está activada. El archivo original no se modifica.")
+                OutlinedButton(
+                    onClick = { musicPicker.launch(arrayOf("audio/wav", "audio/x-wav", "audio/*")) },
+                    enabled = !working,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (musicUri == null) "🎵 Elegir música WAV" else "Cambiar música") }
+                if (musicUri != null) {
+                    Text("Hay una pista de música seleccionada.")
+                    Text("Volumen de música: ${(musicVolume * 100).toInt()}%")
+                    Slider(
+                        value = musicVolume,
+                        onValueChange = { musicVolume = it },
+                        valueRange = 0f..1f,
+                        enabled = !working
+                    )
+                    OutlinedButton(
+                        onClick = { musicUri = null; status = "Se quitó la música. El archivo original no se borró." },
+                        enabled = !working,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Quitar música") }
+                }
+            }
+        }
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Motor local de video")
-                Text("Genera tarjetas animadas con título y escenas. Con imágenes seleccionadas, muestra una imagen por escena. Todavía no genera clips IA ni música.")
+                Text("Genera tarjetas animadas con título y escenas. Con imágenes seleccionadas, muestra una imagen por escena. Los clips de video IA todavía requieren una integración externa.")
                 Text(if (script.isBlank()) "No hay guion guardado. Ve a Crear y pulsa «Preparar guion y escenas»." else "Guion listo: ${title.ifBlank { "Mi video" }}")
             }
         }
