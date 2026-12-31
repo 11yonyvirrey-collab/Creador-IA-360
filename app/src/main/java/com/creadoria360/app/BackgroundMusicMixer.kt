@@ -1,5 +1,10 @@
 package com.creadoria360.app
 
+import android.media.AudioFormat
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -24,6 +29,7 @@ internal object BackgroundMusicMixer {
         require(durationSeconds in 1..600) { "La duración del audio no es válida." }
         require(musicVolume in 0f..1f) { "El volumen de música debe estar entre 0 y 100%." }
         val music = readPcm(musicWav)
+        require(music.frames > 0) { "La pista de música no contiene audio." }
         val narration = narrationWav?.let(::readPcm)
         val sampleRate = narration?.sampleRate ?: music.sampleRate
         val channels = narration?.channels ?: music.channels
@@ -68,14 +74,17 @@ internal object BackgroundMusicMixer {
     }
 
     private fun readPcm(file: File): Pcm {
-        require(file.isFile && file.length() in 45L..150_000_000L) {
-            "El archivo WAV está vacío o es demasiado grande."
+        require(file.isFile && file.length() in 1L..150_000_000L) {
+            "El archivo de audio está vacío o supera 150 MB."
         }
+        val wav = runCatching { readPcmWav(file) }.getOrNull()
+        return wav ?: decodeWithAndroid(file)
+    }
+
+    private fun readPcmWav(file: File): Pcm {
         val data = file.readBytes()
-        require(String(data, 0, 4, Charsets.US_ASCII) == "RIFF" &&
-            String(data, 8, 4, Charsets.US_ASCII) == "WAVE") {
-            "Formato no compatible. Selecciona un archivo WAV PCM."
-        }
+        if (data.size < 45 || String(data, 0, 4, Charsets.US_ASCII) != "RIFF" ||
+            String(data, 8, 4, Charsets.US_ASCII) != "WAVE") return null
         val header = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
         var offset = 12
         var encoding = -1
@@ -100,13 +109,113 @@ internal object BackgroundMusicMixer {
             }
             offset = start + size.toInt() + (size.toInt() and 1)
         }
-        require(encoding == 1 && bits == 16 && channels in 1..2 &&
-            sampleRate in 8_000..96_000 && pcmOffset >= 0 && pcmSize >= channels * 2) {
-            "Solo se admiten archivos WAV PCM de 16 bits, mono o estéreo."
-        }
+        if (encoding != 1 || bits != 16 || channels !in 1..2 ||
+            sampleRate !in 8_000..96_000 || pcmOffset < 0 || pcmSize < channels * 2) return null
         val frameBytes = channels * 2
         val usableSize = pcmSize - pcmSize % frameBytes
         return Pcm(data.copyOfRange(pcmOffset, pcmOffset + usableSize), sampleRate, channels)
+    }
+
+    /** Decode common device-supported formats (MP3, AAC/M4A and compressed WAV) to PCM. */
+    private fun decodeWithAndroid(file: File): Pcm {
+        val extractor = MediaExtractor()
+        var decoder: MediaCodec? = null
+        try {
+            extractor.setDataSource(file.absolutePath)
+            val track = (0 until extractor.trackCount).firstOrNull {
+                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+            } ?: error("No se encontró una pista de audio. Usa WAV, MP3, M4A o AAC.")
+            val inputFormat = extractor.getTrackFormat(track)
+            val mime = inputFormat.getString(MediaFormat.KEY_MIME)
+                ?: error("El formato de audio no es compatible.")
+            extractor.selectTrack(track)
+            decoder = MediaCodec.createDecoderByType(mime)
+            decoder.configure(inputFormat, null, null, 0)
+            decoder.start()
+
+            val decoded = ByteArrayOutputStream()
+            val info = MediaCodec.BufferInfo()
+            var inputDone = false
+            var outputDone = false
+            var sampleRate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            var channels = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            var pcmEncoding = AudioFormat.ENCODING_PCM_16BIT
+
+            while (!outputDone) {
+                if (!inputDone) {
+                    val inputIndex = decoder.dequeueInputBuffer(10_000)
+                    if (inputIndex >= 0) {
+                        val input = decoder.getInputBuffer(inputIndex)
+                            ?: error("No se pudo leer el búfer de audio.")
+                        input.clear()
+                        val size = extractor.readSampleData(input, 0)
+                        if (size < 0) {
+                            decoder.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            decoder.queueInputBuffer(inputIndex, 0, size, extractor.sampleTime.coerceAtLeast(0L), 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+
+                val outputIndex = decoder.dequeueOutputBuffer(info, 10_000)
+                when {
+                    outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        val format = decoder.outputFormat
+                        sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                        channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                        pcmEncoding = if (format.containsKey(MediaFormat.KEY_PCM_ENCODING))
+                            format.getInteger(MediaFormat.KEY_PCM_ENCODING) else AudioFormat.ENCODING_PCM_16BIT
+                    }
+                    outputIndex >= 0 -> {
+                        if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                            val buffer = decoder.getOutputBuffer(outputIndex)
+                                ?: error("No se pudo obtener el audio decodificado.")
+                            buffer.position(info.offset)
+                            buffer.limit(info.offset + info.size)
+                            when (pcmEncoding) {
+                                AudioFormat.ENCODING_PCM_16BIT -> {
+                                    val chunk = ByteArray(buffer.remaining())
+                                    buffer.get(chunk)
+                                    decoded.write(chunk)
+                                }
+                                AudioFormat.ENCODING_PCM_FLOAT -> {
+                                    buffer.order(ByteOrder.LITTLE_ENDIAN)
+                                    while (buffer.remaining() >= 4) {
+                                        val value = buffer.float.coerceIn(-1f, 1f)
+                                        val sample = (value * 32767f).toInt().toShort()
+                                        decoded.write(sample.toInt() and 0xff)
+                                        decoded.write((sample.toInt() shr 8) and 0xff)
+                                    }
+                                }
+                                else -> error("Android devolvió un formato PCM no compatible.")
+                            }
+                            require(decoded.size() <= 150_000_000) {
+                                "El audio decodificado supera el límite de memoria de 150 MB."
+                            }
+                        }
+                        outputDone = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                        decoder.releaseOutputBuffer(outputIndex, false)
+                    }
+                }
+            }
+            require(sampleRate in 8_000..96_000 && channels in 1..2 && decoded.size() >= channels * 2) {
+                "No se pudo decodificar una pista de audio mono o estéreo compatible."
+            }
+            val frameBytes = channels * 2
+            val bytes = decoded.toByteArray()
+            return Pcm(bytes.copyOf(bytes.size - bytes.size % frameBytes), sampleRate, channels)
+        } catch (error: Exception) {
+            throw IllegalArgumentException(
+                error.message?.takeIf { it.isNotBlank() }
+                    ?: "Formato no compatible. Prueba WAV PCM, MP3, M4A o AAC.", error
+            )
+        } finally {
+            runCatching { decoder?.stop() }
+            runCatching { decoder?.release() }
+            extractor.release()
+        }
     }
 
     private fun writeWav(file: File, pcm: ByteArray, sampleRate: Int, channels: Int) {
