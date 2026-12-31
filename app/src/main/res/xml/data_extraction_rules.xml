@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- The Android Keystore key is device-bound, so its ciphertext cannot be restored elsewhere. -->
+        <exclude domain="sharedpref" path="creador_ia_360_secure.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="creador_ia_360_secure.xml" />
+    </device-transfer>
+</data-extraction-rules>

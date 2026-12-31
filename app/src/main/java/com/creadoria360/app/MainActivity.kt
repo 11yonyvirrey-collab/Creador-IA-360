@@ -153,6 +153,8 @@ private fun writeProjects(context: Context, projects: List<CreatorProject>) {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val legacyPrefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        runCatching { BackendTokenStore.getOrMigrate(this, legacyPrefs) }
         setContent { VideoCreatorApp() }
     }
 }
@@ -499,7 +501,7 @@ private fun CineStudioScreen() {
     val aiScope = rememberCoroutineScope()
     val aiEngine = AiEngine.values().firstOrNull { it.name == (prefs.getString("ai_engine", "AUTO") ?: "AUTO") } ?: AiEngine.AUTO
     val aiBackendUrl = prefs.getString("gemini_backend_url", "") ?: ""
-    val aiBackendToken = prefs.getString("gemini_backend_token", "") ?: ""
+    val aiBackendToken = remember { runCatching { BackendTokenStore.getOrMigrate(context, prefs) }.getOrDefault(prefs.getString("gemini_backend_token", "") ?: "") }
     var productionBackupStatus by remember { mutableStateOf("Exporta una copia JSON para conservar la producción completa fuera del teléfono.") }
     fun persist() {
         prefs.edit().putString("cine_title", title).putString("cine_format", format)
@@ -2434,7 +2436,7 @@ private fun PublishScreen(context: Context) {
 private fun AiTeamScreen(context: Context) {
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     var backendUrl by remember { mutableStateOf(prefs.getString("gemini_backend_url", "") ?: "") }
-    var backendToken by remember { mutableStateOf(prefs.getString("gemini_backend_token", "") ?: "") }
+    var backendToken by remember { mutableStateOf(runCatching { BackendTokenStore.getOrMigrate(context, prefs) }.getOrDefault(prefs.getString("gemini_backend_token", "") ?: "")) }
     var engineName by remember { mutableStateOf(prefs.getString("ai_engine", "AUTO") ?: "AUTO") }
     var allowOpenAiFallback by remember { mutableStateOf(prefs.getBoolean("ai_allow_openai_fallback", false)) }
     val engine = AiEngine.values().firstOrNull { it.name == engineName } ?: AiEngine.AUTO
@@ -2518,7 +2520,8 @@ private fun AiTeamScreen(context: Context) {
                 supportingText = { Text("No pegues aquí claves API. Las claves de Gemini y OpenAI permanecen en el servidor.") })
             OutlinedTextField(value = backendToken, onValueChange = {
                 backendToken = it.trim()
-                prefs.edit().putString("gemini_backend_token", backendToken).apply()
+                runCatching { BackendTokenStore.save(context, prefs, backendToken) }
+                    .onFailure { status = "No se pudo guardar el token cifrado. El valor anterior se conserva: ${it.message ?: "error de almacenamiento"}" }
             }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text("Token privado del backend") },
                 supportingText = { Text("Se guarda en las preferencias privadas de este teléfono. No es la clave de Gemini.") })
