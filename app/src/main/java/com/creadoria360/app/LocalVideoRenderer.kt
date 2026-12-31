@@ -1,5 +1,6 @@
 package com.creadoria360.app
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -21,7 +22,7 @@ internal object LocalVideoRenderer {
     private const val FPS = 15
     private const val MIME = "video/avc"
 
-    fun render(output: File, title: String, script: String, durationSeconds: Int, onProgress: (Int) -> Unit = {}) {
+    fun render(output: File, title: String, script: String, durationSeconds: Int, sceneImages: List<Bitmap> = emptyList(), onProgress: (Int) -> Unit = {}) {
         require(durationSeconds in listOf(15, 30, 60)) { "Duración no compatible." }
         require(script.isNotBlank()) { "Primero prepara un guion." }
         output.parentFile?.mkdirs()
@@ -89,7 +90,7 @@ internal object LocalVideoRenderer {
                     .coerceIn(0f, 1f)
                 val canvas: Canvas = inputSurface.lockCanvas(null)
                 try {
-                    drawFrame(canvas, paint, title, scenes[sceneIndex], sceneIndex + 1, scenes.size, sceneProgress)
+                    drawFrame(canvas, paint, title, scenes[sceneIndex], sceneImages.getOrNull(sceneIndex), sceneIndex + 1, scenes.size, sceneProgress)
                 } finally {
                     inputSurface.unlockCanvasAndPost(canvas)
                 }
@@ -114,7 +115,7 @@ internal object LocalVideoRenderer {
         }
     }
 
-    private fun drawFrame(canvas: Canvas, paint: Paint, title: String, scene: String, number: Int, total: Int, progress: Float) {
+    private fun drawFrame(canvas: Canvas, paint: Paint, title: String, scene: String, image: Bitmap?, number: Int, total: Int, progress: Float) {
         canvas.drawColor(Color.rgb(23, 21, 43))
         paint.color = Color.rgb(201, 184, 255)
         paint.textSize = 28f
@@ -125,8 +126,22 @@ internal object LocalVideoRenderer {
         paint.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
         drawWrapped(canvas, paint, title.ifBlank { "Mi video" }, 54f, 300f, WIDTH - 108f, 66f, 3)
         val panel = RectF(42f, 590f, WIDTH - 42f, 1010f)
-        paint.color = Color.rgb(48, 43, 72)
-        canvas.drawRoundRect(panel, 32f, 32f, paint)
+        if (image != null && !image.isRecycled) {
+            val scale = maxOf(panel.width() / image.width.toFloat(), panel.height() / image.height.toFloat())
+            val left = panel.centerX() - image.width * scale / 2f
+            val top = panel.centerY() - image.height * scale / 2f
+            canvas.save()
+            canvas.clipRoundRect(panel, 32f, 32f)
+            canvas.translate(left, top)
+            canvas.scale(scale, scale)
+            canvas.drawBitmap(image, 0f, 0f, paint)
+            canvas.restore()
+            paint.color = Color.argb(155, 20, 18, 36)
+            canvas.drawRoundRect(panel, 32f, 32f, paint)
+        } else {
+            paint.color = Color.rgb(48, 43, 72)
+            canvas.drawRoundRect(panel, 32f, 32f, paint)
+        }
         paint.color = Color.rgb(201, 184, 255)
         paint.textSize = 26f
         canvas.drawText("ESCENA $number DE $total", 76f, 660f, paint)
