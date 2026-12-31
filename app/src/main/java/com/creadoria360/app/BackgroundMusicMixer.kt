@@ -78,7 +78,28 @@ internal object BackgroundMusicMixer {
             "El archivo de audio está vacío o supera 150 MB."
         }
         val wav = runCatching { readPcmWav(file) }.getOrNull()
-        return wav ?: decodeWithAndroid(file)
+        if (wav != null) return wav
+        require(isRecognizedCompressedAudio(file)) {
+            "Formato no reconocido. Selecciona WAV PCM, MP3, M4A o AAC."
+        }
+        return decodeWithAndroid(file)
+    }
+
+    /** Reject arbitrary files before invoking Android native media APIs (also keeps JVM tests deterministic). */
+    private fun isRecognizedCompressedAudio(file: File): Boolean {
+        val header = ByteArray(12)
+        val count = file.inputStream().use { it.read(header) }
+        if (count < 4) return false
+        fun ascii(offset: Int, value: String): Boolean =
+            count >= offset + value.length &&
+                String(header, offset, value.length, Charsets.US_ASCII) == value
+        if (ascii(0, "ID3")) return true // MP3 with ID3 metadata
+        if (ascii(4, "ftyp")) return true // M4A/MP4 audio container
+        val first = header[0].toInt() and 0xff
+        val second = header[1].toInt() and 0xff
+        if (first == 0xff && (second and 0xf6) == 0xf0) return true // ADTS AAC
+        if (first == 0xff && (second and 0xe0) == 0xe0) return true // MPEG audio frame
+        return false
     }
 
     private fun readPcmWav(file: File): Pcm? {
