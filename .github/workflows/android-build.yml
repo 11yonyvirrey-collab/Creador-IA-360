@@ -27,6 +27,15 @@ jobs:
         with:
           ref: version-1.8.0
 
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Test backend without external AI calls
+        working-directory: backend
+        run: npm test
+
       - name: Validate backend JavaScript syntax
         run: |
           node --version
