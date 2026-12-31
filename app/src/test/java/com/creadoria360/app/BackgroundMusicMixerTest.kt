@@ -74,6 +74,25 @@ class BackgroundMusicMixerTest {
     }
 
     @Test
+    fun streamsPcmAcrossChunkBoundariesWithoutLosingSamples() {
+        val samples = ShortArray(8_195) { if (it % 2 == 0) 1_000 else -1_000 }
+        val narration = wav("long-voice.wav", 8_000, 1, samples)
+        val music = wav("silent-music.wav", 8_000, 1, shortArrayOf(0, 0))
+        val output = File(temporaryFolder.root, "streamed.wav")
+
+        BackgroundMusicMixer.mixToWav(narration, music, output, 0f, 2)
+
+        assertEquals(8_000 * 2 * 2 + 44L, output.length())
+        val samplesOut = ByteBuffer.wrap(output.readBytes(), 44, output.length().toInt() - 44)
+            .order(ByteOrder.LITTLE_ENDIAN)
+        repeat(8_195) { index ->
+            val expected = if (index % 2 == 0) 999 else -999
+            assertEquals("sample $index", expected, samplesOut.short.toInt())
+        }
+        assertEquals(0, samplesOut.short.toInt())
+    }
+
+    @Test
     fun padsShortNarrationWithSilenceToMatchVideoDuration() {
         val narration = wav("voice.wav", 8_000, 1, shortArrayOf(10_000, -10_000))
         val music = wav("music.wav", 16_000, 1, shortArrayOf(0, 0))
