@@ -25,11 +25,15 @@ internal object LocalVideoRenderer {
         require(durationSeconds in listOf(15, 30, 60)) { "Duración no compatible." }
         require(script.isNotBlank()) { "Primero prepara un guion." }
         output.parentFile?.mkdirs()
-        val scenes = script.lineSequence()
-            .map { it.trim() }
-            .filter { it.startsWith("ESCENA", ignoreCase = true) }
-            .toList()
-            .ifEmpty { listOf("ESCENA 1 — HISTORIA") }
+        val scriptLines = script.lineSequence().map { it.trim() }.toList()
+        val sceneStarts = scriptLines.indices.filter { scriptLines[it].startsWith("ESCENA", ignoreCase = true) }
+        val scenes = sceneStarts.mapIndexed { index, start ->
+            val end = sceneStarts.getOrNull(index + 1) ?: scriptLines.size
+            val description = scriptLines.subList(start + 1, end)
+                .takeWhile { it.isNotBlank() && !it.startsWith("DIÁLOGOS", ignoreCase = true) }
+                .joinToString(" ")
+            if (description.isBlank()) scriptLines[start] else "${scriptLines[start]}\\n$description"
+        }.ifEmpty { listOf("ESCENA 1 — HISTORIA\\n${script.take(500)}") }
         val frameCount = durationSeconds * FPS
         val format = MediaFormat.createVideoFormat(MIME, WIDTH, HEIGHT).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfoCompat.COLOR_FORMAT_SURFACE)
