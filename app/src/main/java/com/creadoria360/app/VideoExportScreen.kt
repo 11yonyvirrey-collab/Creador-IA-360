@@ -35,6 +35,7 @@ internal fun VideoExportScreen(context: Context) {
     }
     var imageUris by remember { mutableStateOf(savedUris) }
     var narrationEnabled by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Prepara un guion en Crear y después vuelve aquí para exportarlo.") }
     var musicUri by remember { mutableStateOf<Uri?>(null) }
     var musicVolume by remember { mutableFloatStateOf(0.18f) }
     val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { selected: Uri? ->
@@ -47,7 +48,6 @@ internal fun VideoExportScreen(context: Context) {
     val scope = rememberCoroutineScope()
     var progress by remember { mutableIntStateOf(0) }
     var working by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Prepara un guion en Crear y después vuelve aquí para exportarlo.") }
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { selected: List<Uri> ->
         if (selected.isNotEmpty()) {
