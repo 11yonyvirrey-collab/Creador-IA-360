@@ -389,11 +389,11 @@ fun VideoCreatorApp() {
                                 onClick = { exportLauncher.launch("${projectName.replace(Regex("[^A-Za-z0-9_-]"), "_")}.txt") },
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("Exportar guion como .txt") }
-                            Text("Los proyectos se guardan localmente. Esta versión todavía no genera clips, voces reales ni archivos MP4.", color = Color(0xFF8A4B00), fontSize = 12.sp)
+                            Text("Los proyectos se guardan localmente. El módulo Video permite exportar un primer borrador MP4; los clips IA y las voces reales siguen en desarrollo.", color = Color(0xFF8A4B00), fontSize = 12.sp)
                         }
                     }
                 }
-                Text("Versión 1.8.0 · Creador IA 360 · Módulos en desarrollo", color = Color.Gray, fontSize = 11.sp)
+                Text("Creador IA 360 · Exportación MP4 inicial en desarrollo", color = Color.Gray, fontSize = 11.sp)
                 } else {
                     when (selectedSection) {
                         "Video" -> VideoExportScreen(context)
