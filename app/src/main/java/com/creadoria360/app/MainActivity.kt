@@ -906,7 +906,11 @@ private fun CineStudioScreen() {
                             $directorContext
                             Desarrolla esta solicitud como parte de una producción audiovisual coherente. No sobrescribas ni contradigas decisiones previas sin señalarlo.
                         """.trimIndent()
-                        val output = AiOrchestrator.execute(aiEngine, aiBackendUrl, aiTask, requestText, accessToken = aiBackendToken)
+                        val output = AiOrchestrator.execute(
+                            aiEngine, aiBackendUrl, aiTask, requestText,
+                            accessToken = aiBackendToken,
+                            allowOpenAiFallback = prefs.getBoolean("ai_allow_openai_fallback", false)
+                        )
                         result = output.result.text
                         when (aiTask) {
                             AiTask.PROJECT_BIBLE -> masterBible = result
@@ -2432,6 +2436,7 @@ private fun AiTeamScreen(context: Context) {
     var backendUrl by remember { mutableStateOf(prefs.getString("gemini_backend_url", "") ?: "") }
     var backendToken by remember { mutableStateOf(prefs.getString("gemini_backend_token", "") ?: "") }
     var engineName by remember { mutableStateOf(prefs.getString("ai_engine", "AUTO") ?: "AUTO") }
+    var allowOpenAiFallback by remember { mutableStateOf(prefs.getBoolean("ai_allow_openai_fallback", false)) }
     val engine = AiEngine.values().firstOrNull { it.name == engineName } ?: AiEngine.AUTO
     var task by remember { mutableStateOf(AiTask.GENERAL) }
     var taskMenu by remember { mutableStateOf(false) }
@@ -2490,7 +2495,20 @@ private fun AiTeamScreen(context: Context) {
                     }
                 }
             }
-            Text("Automático: intenta Gemini; si falla, usa plantillas locales. OpenAI requiere una ruta de backend compatible adicional y puede generar costos. Local: sin Internet.", fontSize = 12.sp, color = Color.Gray)
+            Text("Automático intenta Gemini primero. Si el respaldo de OpenAI está desactivado, usa ayuda local cuando Gemini falla. Las llamadas a OpenAI pueden generar cargos.", fontSize = 12.sp, color = Color.Gray)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Permitir OpenAI como respaldo", fontWeight = FontWeight.SemiBold)
+                    Text("Solo en modo Automático y solo si activas esta opción. Puede generar costos según tu cuenta y servidor.", fontSize = 12.sp, color = Color.Gray)
+                }
+                Switch(
+                    checked = allowOpenAiFallback,
+                    onCheckedChange = {
+                        allowOpenAiFallback = it
+                        prefs.edit().putBoolean("ai_allow_openai_fallback", it).apply()
+                    }
+                )
+            }
             Text("Dirección HTTPS del backend IA", fontWeight = FontWeight.SemiBold)
             OutlinedTextField(value = backendUrl, onValueChange = {
                 backendUrl = it
@@ -2574,7 +2592,10 @@ private fun AiTeamScreen(context: Context) {
                                 }
                             }
                         }
-                        val orchestrated = AiOrchestrator.execute(engine, backendUrl, task, request, contextText, backendToken)
+                        val orchestrated = AiOrchestrator.execute(
+                            engine, backendUrl, task, request, contextText, backendToken,
+                            allowOpenAiFallback
+                        )
                         val result = orchestrated.result
                         answer = result.text
                         if (useMemory) {
