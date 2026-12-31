@@ -37,12 +37,12 @@ internal fun VideoExportScreen(context: Context) {
     var narrationEnabled by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Prepara un guion en Crear y después vuelve aquí para exportarlo.") }
     var musicUri by remember { mutableStateOf<Uri?>(null) }
-    var musicVolume by remember { mutableFloatStateOf(0.18f) }
+    var musicVolume by remember { mutableFloatStateOf(0.35f) }
     val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { selected: Uri? ->
         if (selected != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(selected, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             musicUri = selected
-            status = "Música seleccionada. Se validará que sea WAV PCM de 16 bits al exportar."
+            status = "Música seleccionada. Se comprobará el formato al exportar."
         }
     }
     val scope = rememberCoroutineScope()
@@ -174,12 +174,12 @@ internal fun VideoExportScreen(context: Context) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Música de fondo")
-                Text("Selecciona un archivo WAV PCM de 16 bits. La música se repite para cubrir la duración del video y se mezcla con la narración cuando está activada. El archivo original no se modifica.")
+                Text("Selecciona música WAV PCM, MP3, M4A o AAC compatible con Android. La música se decodifica, se repite para cubrir la duración del video y se mezcla con la narración cuando está activada. El archivo original no se modifica.")
                 OutlinedButton(
                     onClick = { musicPicker.launch(arrayOf("audio/wav", "audio/x-wav", "audio/*")) },
                     enabled = !working,
                     modifier = Modifier.fillMaxWidth()
-                ) { Text(if (musicUri == null) "🎵 Elegir música WAV" else "Cambiar música") }
+                ) { Text(if (musicUri == null) "🎵 Elegir música" else "Cambiar música") }
                 if (musicUri != null) {
                     Text("Hay una pista de música seleccionada.")
                     Text("Volumen de música: ${(musicVolume * 100).toInt()}%")
