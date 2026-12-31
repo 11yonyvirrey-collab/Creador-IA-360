@@ -41,7 +41,7 @@ private fun managerProjectSummary(context: Context): String {
     val saved = runCatching { JSONArray(prefs.getString("saved_projects_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
     val productions = runCatching { JSONArray(prefs.getString("cine_productions_library_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
     return buildString {
-        append("PROYECTOS DE VIDEO GUARDADOS (").append(saved.length()).append("):\\n")
+        append("PROYECTOS DE VIDEO GUARDADOS (").append(saved.length()).append("):\n")
         for (i in 0 until saved.length()) {
             val p = saved.optJSONObject(i) ?: continue
             append("- ").append(p.optString("name", "Proyecto sin nombre"))
@@ -49,9 +49,9 @@ private fun managerProjectSummary(context: Context): String {
                 .append(" | estilo: ").append(p.optString("style", "POR DEFINIR"))
                 .append(" | idea: ").append(p.optString("prompt").take(350))
                 .append(" | guion: ").append(if (p.optString("script").isBlank()) "pendiente" else "disponible")
-                .append('\\n')
+                .append('\n')
         }
-        append("\\nPELÍCULAS Y MINISERIES EN BIBLIOTECA (").append(productions.length()).append("):\\n")
+        append("\nPELÍCULAS Y MINISERIES EN BIBLIOTECA (").append(productions.length()).append("):\n")
         for (i in 0 until productions.length()) {
             val p = productions.optJSONObject(i) ?: continue
             val data = p.optJSONObject("data") ?: JSONObject()
@@ -65,9 +65,9 @@ private fun managerProjectSummary(context: Context): String {
             val keys = stages.keys()
             while (keys.hasNext()) { total++; if (stages.optBoolean(keys.next(), false)) completed++ }
             append(completed).append('/').append(total).append(" | premisa: ")
-                .append(data.optString("premise").take(350)).append('\\n')
+                .append(data.optString("premise").take(350)).append('\n')
         }
-        if (saved.length() == 0 && productions.length() == 0) append("Todavía no hay proyectos guardados; solo se podrá planificar el borrador actual cuando se guarde.\\n")
+        if (saved.length() == 0 && productions.length() == 0) append("Todavía no hay proyectos guardados; solo se podrá planificar el borrador actual cuando se guarde.\n")
     }.take(5_000)
 }
 
@@ -163,7 +163,7 @@ internal fun AiProjectManagerScreen(context: Context) {
                                         selected = selected,
                                         backendUrl = backend,
                                         task = AiTask.CONTENT_PRODUCTION_PLAN,
-                                        userInput = request.trim() + "\\n\\nEntrega: resumen ejecutivo, prioridades P0/P1/P2, tabla de proyectos con estado comprobable, bloqueos, siguiente acción, dependencias, plan de 3 pasos y riesgos. No inventes progreso ni fechas. Respeta presupuesto inicial de 0 MXN y conserva todos los proyectos y archivos.",
+                                        userInput = request.trim() + "\n\nEntrega: resumen ejecutivo, prioridades P0/P1/P2, tabla de proyectos con estado comprobable, bloqueos, siguiente acción, dependencias, plan de 3 pasos y riesgos. No inventes progreso ni fechas. Respeta presupuesto inicial de 0 MXN y conserva todos los proyectos y archivos.",
                                         conversationContext = contextSnapshot,
                                         accessToken = token
                                     )
