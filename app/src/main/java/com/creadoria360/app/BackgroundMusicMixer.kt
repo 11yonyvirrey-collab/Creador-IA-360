@@ -55,7 +55,10 @@ internal object BackgroundMusicMixer {
             fun value(frame: Int): Float {
                 val sourceChannel = if (source.channels == 1) 0 else minOf(targetChannel, source.channels - 1)
                 val offset = (frame * source.channels + sourceChannel) * 2
-                val sample = ByteBuffer.wrap(source.bytes, offset, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt()
+                val low = source.bytes[offset].toInt() and 0xff
+                val high = source.bytes[offset + 1].toInt()
+                var sample = low or (high shl 8)
+                if (sample >= 32768) sample -= 65536
                 return sample / 32768f
             }
             value(first) * (1f - fraction) + value(second) * fraction
