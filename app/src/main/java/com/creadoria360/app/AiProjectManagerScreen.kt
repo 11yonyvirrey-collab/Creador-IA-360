@@ -36,10 +36,27 @@ import org.json.JSONObject
 
 private data class ManagerTask(val id: Long, val title: String, val done: Boolean)
 
+private fun managerArrayCount(prefs: android.content.SharedPreferences, key: String): Int =
+    runCatching { JSONArray(prefs.getString(key, "[]") ?: "[]").length() }.getOrDefault(0)
+
 private fun managerProjectSummary(context: Context): String {
     val prefs = context.getSharedPreferences("creador_ia_360_project", Context.MODE_PRIVATE)
     val saved = runCatching { JSONArray(prefs.getString("saved_projects_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
     val productions = runCatching { JSONArray(prefs.getString("cine_productions_library_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
+    val modules = listOf(
+        "Guiones y producción" to "production_scripts_v1",
+        "Storyboard y planos" to "production_storyboard_shots_v1",
+        "Continuidad" to "production_continuity_records_v1",
+        "Tareas de publicación" to "publishing_work_tasks_v1",
+        "Cola de publicación" to "publishing_queue_v1",
+        "Campañas" to "publishing_campaigns_v1",
+        "Experimentos de contenido" to "publishing_content_experiments_v1",
+        "Métricas de campañas" to "publishing_campaign_metrics_v1",
+        "Presupuestos" to "project_budgets_v1",
+        "Ingresos registrados" to "publishing_income_records_v1",
+        "Patrocinios" to "sponsorship_campaigns_v1",
+        "Acuerdos de marca" to "brand_agreements_v1"
+    )
     return buildString {
         append("PROYECTOS DE VIDEO GUARDADOS (").append(saved.length()).append("):\n")
         for (i in 0 until saved.length()) {
@@ -47,30 +64,44 @@ private fun managerProjectSummary(context: Context): String {
             append("- ").append(p.optString("name", "Proyecto sin nombre"))
                 .append(" | duración: ").append(p.optString("duration", "POR DEFINIR"))
                 .append(" | estilo: ").append(p.optString("style", "POR DEFINIR"))
-                .append(" | idea: ").append(p.optString("prompt").take(350))
+                .append(" | idea: ").append(p.optString("prompt").take(250))
                 .append(" | guion: ").append(if (p.optString("script").isBlank()) "pendiente" else "disponible")
                 .append('\n')
         }
-        append("\nPELÍCULAS Y MINISERIES EN BIBLIOTECA (").append(productions.length()).append("):\n")
+        append("\nPELÍCULAS Y MINISERIES (").append(productions.length()).append("):\n")
         for (i in 0 until productions.length()) {
             val p = productions.optJSONObject(i) ?: continue
             val data = p.optJSONObject("data") ?: JSONObject()
             append("- ").append(p.optString("title", data.optString("title", "Producción sin título")))
                 .append(" | formato: ").append(data.optString("formatType", "POR DEFINIR"))
                 .append(" | género: ").append(data.optString("genre", "POR DEFINIR"))
-                .append(" | etapas: ")
-            val stages = data.optJSONObject("stageProgress") ?: JSONObject()
-            var completed = 0
-            var total = 0
-            val keys = stages.keys()
-            while (keys.hasNext()) { total++; if (stages.optBoolean(keys.next(), false)) completed++ }
-            append(completed).append('/').append(total).append(" | premisa: ")
-                .append(data.optString("premise").take(350)).append('\n')
+                .append(" | premisa: ").append(data.optString("premise").take(250))
+                .append('\n')
         }
-        if (saved.length() == 0 && productions.length() == 0) append("Todavía no hay proyectos guardados; solo se podrá planificar el borrador actual cuando se guarde.\n")
-    }.take(5_000)
+        append("\nESTADO DE OTROS MÓDULOS DE LA APP (conteos locales):\n")
+        modules.forEach { (label, key) ->
+            append("- ").append(label).append(": ").append(managerArrayCount(prefs, key)).append('\n')
+        }
+        append("\nPLANES DE CINE Y PRODUCCIÓN GUARDADOS:\n")
+        listOf(
+            "Biblia maestra" to "cine_master_bible_v1",
+            "Plan de rodaje" to "cine_shooting_plan_v1",
+            "Calendario de rodaje" to "cine_shooting_calendar_v1",
+            "Plan de postproducción" to "cine_postproduction_plan_v1",
+            "Diseño de sonido" to "cine_sound_design_plan_v1",
+            "Doblaje" to "cine_voice_dubbing_plan_v1",
+            "Música" to "cine_music_score_plan_v1",
+            "Promoción" to "cine_trailer_promo_plan_v1",
+            "Arte y carteles" to "cine_poster_art_plan_v1",
+            "Marca" to "cine_social_brand_kit_v1",
+            "Recursos" to "cine_resource_plan_v1"
+        ).forEach { (label, key) ->
+            val savedText = prefs.getString(key, "").orEmpty()
+            append("- ").append(label).append(": ").append(if (savedText.isBlank()) "sin guardar" else "guardado (${savedText.length} caracteres)").append('\n')
+        }
+        if (saved.length() == 0 && productions.length() == 0) append("\nAún no hay proyectos principales guardados. Los conteos anteriores indican el contenido disponible en los demás módulos.\n")
+    }.take(7_000)
 }
-
 private fun readManagerTasks(context: Context): List<ManagerTask> {
     val raw = context.getSharedPreferences("creador_ia_360_project", Context.MODE_PRIVATE)
         .getString("ai_manager_tasks_v1", "[]") ?: "[]"
