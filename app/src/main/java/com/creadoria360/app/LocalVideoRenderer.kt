@@ -53,7 +53,7 @@ internal object LocalVideoRenderer {
             encoder.start()
             muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-            startNanos = System.nanoTime()
+            val startNanos = System.nanoTime()
             val frameIntervalNs = TimeUnit.SECONDS.toNanos(1) / FPS
 
             fun drain(endOfStream: Boolean) {
@@ -62,7 +62,8 @@ internal object LocalVideoRenderer {
                     val index = encoder.dequeueOutputBuffer(info, if (endOfStream) 10_000 else 0)
                     when {
                         index == MediaCodec.INFO_TRY_AGAIN_LATER -> {
-                            if (!endOfStream || ++idleLoops > 100) return
+                            if (!endOfStream) return
+                            if (++idleLoops > 500) error("Tiempo agotado al finalizar la codificación MP4.")
                         }
                         index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                             check(!muxerStarted) { "El formato de video cambió inesperadamente." }
@@ -89,8 +90,11 @@ internal object LocalVideoRenderer {
 
             for (frame in 0 until frameCount) {
                 val sceneIndex = (frame.toLong() * scenes.size / frameCount).toInt().coerceIn(scenes.indices)
-                val sceneProgress = (frame % (frameCount / scenes.size.coerceAtLeast(1))).toFloat() /
-                    (frameCount / scenes.size.coerceAtLeast(1)).coerceAtLeast(1)
+                val sceneStartFrame = sceneIndex.toLong() * frameCount / scenes.size
+                val sceneEndFrame = (sceneIndex + 1L) * frameCount / scenes.size
+                val sceneSpan = (sceneEndFrame - sceneStartFrame).coerceAtLeast(1L)
+                val sceneProgress = ((frame - sceneStartFrame).coerceAtLeast(0L).toFloat() / sceneSpan)
+                    .coerceIn(0f, 1f)
                 val canvas: Canvas = inputSurface.lockCanvas(null)
                 try {
                     drawFrame(canvas, paint, title, scenes[sceneIndex], sceneIndex + 1, scenes.size, sceneProgress)
@@ -118,10 +122,7 @@ internal object LocalVideoRenderer {
         }
     }
 
-    private var startNanos: Long = 0L
-
     private fun drawFrame(canvas: Canvas, paint: Paint, title: String, scene: String, number: Int, total: Int, progress: Float) {
-        if (startNanos == 0L) startNanos = System.nanoTime()
         canvas.drawColor(Color.rgb(23, 21, 43))
         paint.color = Color.rgb(201, 184, 255)
         paint.textSize = 28f
