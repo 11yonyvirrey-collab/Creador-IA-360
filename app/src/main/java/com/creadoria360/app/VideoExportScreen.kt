@@ -62,7 +62,7 @@ internal fun VideoExportScreen(context: Context) {
                             runCatching {
                                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                                 context.contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                                val sample = maxOf(1, minOf(bounds.outWidth / 720, bounds.outHeight / 900))
+                                val sample = maxOf(1, maxOf(bounds.outWidth / 720, bounds.outHeight / 900))
                                 val options = BitmapFactory.Options().apply { inSampleSize = sample }
                                 context.contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it, null, options) }
                             }.getOrNull()
