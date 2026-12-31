@@ -33,6 +33,7 @@ internal fun VideoExportScreen(context: Context) {
         }.getOrDefault(emptyList())
     }
     var imageUris by remember { mutableStateOf(savedUris) }
+    var narrationEnabled by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var progress by remember { mutableIntStateOf(0) }
     var working by remember { mutableStateOf(false) }
@@ -55,7 +56,12 @@ internal fun VideoExportScreen(context: Context) {
             scope.launch {
                 working = true
                 progress = 0
-                status = "Preparando imágenes y video en este dispositivo…"
+                status = if (narrationEnabled) {
+                    "Preparando imágenes, video y narración en español…"
+                } else {
+                    "Preparando imágenes y video en este dispositivo…"
+                }
+                val includeNarration = narrationEnabled
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
                         val sceneBitmaps = imageUris.mapNotNull { imageUri ->
@@ -68,15 +74,31 @@ internal fun VideoExportScreen(context: Context) {
                             }.getOrNull()
                         }
                         val temp = File(context.cacheDir, "creador360-render-${System.currentTimeMillis()}.mp4")
+                        val wav = File(context.cacheDir, "creador360-narration-${System.currentTimeMillis()}.wav")
+                        val narrated = File(context.cacheDir, "creador360-narrated-${System.currentTimeMillis()}.mp4")
                         try {
                             LocalVideoRenderer.render(temp, title, script, seconds, sceneImages = sceneBitmaps) { value ->
                                 scope.launch(Dispatchers.Main.immediate) { progress = value }
                             }
-                            context.contentResolver.openOutputStream(uri)?.use { output -> temp.inputStream().use { it.copyTo(output) } }
-                                ?: error("No se pudo abrir el archivo de destino.")
-                            "MP4 exportado correctamente con ${sceneBitmaps.size} imagen(es) de escena."
+                            val finalVideo = if (includeNarration) {
+                                NarrationAudio.createNarration(context, script, wav)
+                                NarrationAudio.muxVideoWithNarration(temp, wav, narrated)
+                                narrated
+                            } else {
+                                temp
+                            }
+                            context.contentResolver.openOutputStream(uri)?.use { output ->
+                                finalVideo.inputStream().use { it.copyTo(output) }
+                            } ?: error("No se pudo abrir el archivo de destino.")
+                            if (includeNarration) {
+                                "MP4 exportado con ${sceneBitmaps.size} imagen(es) y narración en español."
+                            } else {
+                                "MP4 exportado correctamente con ${sceneBitmaps.size} imagen(es) de escena."
+                            }
                         } finally {
                             temp.delete()
+                            wav.delete()
+                            narrated.delete()
                             sceneBitmaps.forEach { it.recycle() }
                         }
                     }
@@ -107,8 +129,25 @@ internal fun VideoExportScreen(context: Context) {
         }
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Narración local en español")
+                Text("Lee el guion guardado con la voz instalada en Android. No necesita micrófono ni conexión a una API. La disponibilidad depende de que el dispositivo tenga datos de voz en español.")
+                Row {
+                    Checkbox(checked = narrationEnabled, onCheckedChange = { narrationEnabled = it }, enabled = !working && script.isNotBlank())
+                    Text("Añadir narración del guion al MP4", modifier = Modifier.padding(top = 12.dp))
+                }
+                if (script.isBlank()) {
+                    Text("Primero prepara y guarda un guion en Crear.")
+                } else if (narrationEnabled) {
+                    Text("La narración se generará durante la exportación. Si Android no tiene una voz española compatible, se mostrará un error y no se guardará un video incompleto.")
+                } else {
+                    Text("La exportación se realizará sin voz.")
+                }
+            }
+        }
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Motor local de video")
-                Text("Genera tarjetas animadas con título y escenas. Con imágenes seleccionadas, muestra una imagen por escena. Todavía no genera clips IA, voces ni música.")
+                Text("Genera tarjetas animadas con título y escenas. Con imágenes seleccionadas, muestra una imagen por escena. Todavía no genera clips IA ni música.")
                 Text(if (script.isBlank()) "No hay guion guardado. Ve a Crear y pulsa «Preparar guion y escenas»." else "Guion listo: ${title.ifBlank { "Mi video" }}")
             }
         }
