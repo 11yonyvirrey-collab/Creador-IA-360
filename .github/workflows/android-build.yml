@@ -99,6 +99,6 @@ jobs:
         if: ${{ hashFiles('app/build/outputs/apk/release/*.apk') != '' }}
         uses: actions/upload-artifact@v4
         with:
-          name: Creador-IA-360-v1.8.0-release-signed
+          name: Creador-IA-360-v1.8.1-release-signed
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
