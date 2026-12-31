@@ -34,17 +34,28 @@ internal object BackgroundMusicMixer {
         val sampleRate = narration?.sampleRate ?: music.sampleRate
         val channels = narration?.channels ?: music.channels
         val frameCount = Math.multiplyExact(sampleRate, durationSeconds)
-        val pcmBytes = ByteArray(Math.multiplyExact(Math.multiplyExact(frameCount, channels), 2))
-        val output = ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
-        for (frame in 0 until frameCount) {
-            for (channel in 0 until channels) {
-                val voice = narration?.let { sampleAt(it, frame, sampleRate, channel, false) } ?: 0f
-                val background = sampleAt(music, frame, sampleRate, channel, true) * musicVolume
-                val mixed = (voice + background).coerceIn(-1f, 1f)
-                output.putShort((mixed * 32767f).toInt().toShort())
+        val dataSize = Math.multiplyExact(Math.multiplyExact(frameCount, channels), 2)
+        writeWavStreaming(outputWav, sampleRate, channels, dataSize) { stream ->
+            // Keep only a small PCM window in memory instead of allocating the full
+            // soundtrack (which can exceed 200 MB for long, high-rate stereo audio).
+            val chunkFrames = 8_192
+            var frame = 0
+            while (frame < frameCount) {
+                val framesInChunk = minOf(chunkFrames, frameCount - frame)
+                val chunk = ByteBuffer.allocate(framesInChunk * channels * 2)
+                    .order(ByteOrder.LITTLE_ENDIAN)
+                repeat(framesInChunk) {
+                    for (channel in 0 until channels) {
+                        val voice = narration?.let { sampleAt(it, frame, sampleRate, channel, false) } ?: 0f
+                        val background = sampleAt(music, frame, sampleRate, channel, true) * musicVolume
+                        val mixed = (voice + background).coerceIn(-1f, 1f)
+                        chunk.putShort((mixed * 32767f).toInt().toShort())
+                    }
+                    frame++
+                }
+                stream.write(chunk.array())
             }
         }
-        writeWav(outputWav, pcmBytes, sampleRate, channels)
         return outputWav
     }
 
@@ -239,11 +250,17 @@ internal object BackgroundMusicMixer {
         }
     }
 
-    private fun writeWav(file: File, pcm: ByteArray, sampleRate: Int, channels: Int) {
+    private fun writeWavStreaming(
+        file: File,
+        sampleRate: Int,
+        channels: Int,
+        pcmSize: Int,
+        writePcm: (java.io.OutputStream) -> Unit
+    ) {
         val byteRate = sampleRate * channels * 2
         val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
             put("RIFF".toByteArray(Charsets.US_ASCII))
-            putInt(36 + pcm.size)
+            putInt(36 + pcmSize)
             put("WAVE".toByteArray(Charsets.US_ASCII))
             put("fmt ".toByteArray(Charsets.US_ASCII))
             putInt(16)
@@ -254,9 +271,17 @@ internal object BackgroundMusicMixer {
             putShort((channels * 2).toShort())
             putShort(16)
             put("data".toByteArray(Charsets.US_ASCII))
-            putInt(pcm.size)
+            putInt(pcmSize)
         }.array()
         file.parentFile?.mkdirs()
-        file.outputStream().buffered().use { it.write(header); it.write(pcm) }
+        try {
+            file.outputStream().buffered().use { stream ->
+                stream.write(header)
+                writePcm(stream)
+            }
+        } catch (error: Throwable) {
+            file.delete()
+            throw error
+        }
     }
 }
