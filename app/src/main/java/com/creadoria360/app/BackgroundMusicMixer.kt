@@ -31,11 +31,9 @@ internal object BackgroundMusicMixer {
         val pcmBytes = ByteArray(Math.multiplyExact(Math.multiplyExact(frameCount, channels), 2))
         val output = ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
         for (frame in 0 until frameCount) {
-            val narrationFrame = narration?.let { sampleFrame(it, frame, sampleRate, channels, false) }
-            val musicFrame = sampleFrame(music, frame, sampleRate, channels, true)
             for (channel in 0 until channels) {
-                val voice = narrationFrame?.get(channel) ?: 0f
-                val background = musicFrame[channel] * musicVolume
+                val voice = narration?.let { sampleAt(it, frame, sampleRate, channel, false) } ?: 0f
+                val background = sampleAt(music, frame, sampleRate, channel, true) * musicVolume
                 val mixed = (voice + background).coerceIn(-1f, 1f)
                 output.putShort((mixed * 32767f).toInt().toShort())
             }
@@ -44,25 +42,29 @@ internal object BackgroundMusicMixer {
         return outputWav
     }
 
-    private fun sampleFrame(source: Pcm, targetFrame: Int, targetRate: Int, targetChannels: Int, loop: Boolean): FloatArray {
+    private fun sampleAt(
+        source: Pcm,
+        targetFrame: Int,
+        targetRate: Int,
+        targetChannel: Int,
+        loop: Boolean
+    ): Float {
         val position = targetFrame.toDouble() * source.sampleRate / targetRate
         var first = floor(position).toInt()
         val fraction = (position - first).toFloat()
         if (loop) first %= source.frames
-        if (first >= source.frames) return FloatArray(targetChannels)
+        if (first >= source.frames) return 0f
         val second = if (loop) (first + 1) % source.frames else minOf(first + 1, source.frames - 1)
-        return FloatArray(targetChannels) { targetChannel ->
-            fun value(frame: Int): Float {
-                val sourceChannel = if (source.channels == 1) 0 else minOf(targetChannel, source.channels - 1)
-                val offset = (frame * source.channels + sourceChannel) * 2
-                val low = source.bytes[offset].toInt() and 0xff
-                val high = source.bytes[offset + 1].toInt()
-                var sample = low or (high shl 8)
-                if (sample >= 32768) sample -= 65536
-                return sample / 32768f
-            }
-            value(first) * (1f - fraction) + value(second) * fraction
+        val sourceChannel = if (source.channels == 1) 0 else minOf(targetChannel, source.channels - 1)
+        fun value(frame: Int): Float {
+            val offset = (frame * source.channels + sourceChannel) * 2
+            val low = source.bytes[offset].toInt() and 0xff
+            val high = source.bytes[offset + 1].toInt()
+            var sample = low or (high shl 8)
+            if (sample >= 32768) sample -= 65536
+            return sample / 32768f
         }
+        return value(first) * (1f - fraction) + value(second) * fraction
     }
 
     private fun readPcm(file: File): Pcm {
