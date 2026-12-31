@@ -49,6 +49,7 @@ internal object LocalVideoRenderer {
             encoder.start()
             muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            startNanos = System.nanoTime()
             val frameIntervalNs = TimeUnit.SECONDS.toNanos(1) / FPS
 
             fun drain(endOfStream: Boolean) {
