@@ -34,7 +34,14 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-private data class ManagerTask(val id: Long, val title: String, val done: Boolean)
+private data class ManagerTask(
+    val id: Long,
+    val title: String,
+    val done: Boolean,
+    val project: String = "",
+    val module: String = "General",
+    val priority: String = "P1"
+)
 
 private fun managerArrayCount(prefs: android.content.SharedPreferences, key: String): Int =
     runCatching { JSONArray(prefs.getString(key, "[]") ?: "[]").length() }.getOrDefault(0)
@@ -111,7 +118,14 @@ private fun readManagerTasks(context: Context): List<ManagerTask> {
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
                 val title = item.optString("title").trim()
-                if (title.isNotBlank()) add(ManagerTask(item.optLong("id", i.toLong()), title, item.optBoolean("done", false)))
+                if (title.isNotBlank()) add(ManagerTask(
+                    id = item.optLong("id", i.toLong()),
+                    title = title,
+                    done = item.optBoolean("done", false),
+                    project = item.optString("project", ""),
+                    module = item.optString("module", "General"),
+                    priority = item.optString("priority", "P1")
+                ))
             }
         }
     }.getOrDefault(emptyList())
@@ -120,7 +134,8 @@ private fun readManagerTasks(context: Context): List<ManagerTask> {
 private fun writeManagerTasks(context: Context, tasks: List<ManagerTask>) {
     val array = JSONArray()
     tasks.take(100).forEach { task ->
-        array.put(JSONObject().put("id", task.id).put("title", task.title).put("done", task.done))
+        array.put(JSONObject().put("id", task.id).put("title", task.title).put("done", task.done)
+            .put("project", task.project).put("module", task.module).put("priority", task.priority))
     }
     context.getSharedPreferences("creador_ia_360_project", Context.MODE_PRIVATE)
         .edit().putString("ai_manager_tasks_v1", array.toString()).apply()
@@ -136,6 +151,9 @@ internal fun AiProjectManagerScreen(context: Context) {
     var loading by remember { mutableStateOf(false) }
     var refreshKey by remember { mutableStateOf(0) }
     var newTask by remember { mutableStateOf("") }
+    var taskProject by remember { mutableStateOf("") }
+    var taskModule by remember { mutableStateOf("General") }
+    var taskPriority by remember { mutableStateOf("P1") }
     val tasks = remember { mutableStateListOf<ManagerTask>().apply { addAll(readManagerTasks(context)) } }
     val projectSummary = remember(refreshKey) { managerProjectSummary(context) }
     val completed = tasks.count { it.done }
@@ -245,12 +263,26 @@ internal fun AiProjectManagerScreen(context: Context) {
                     value = newTask, onValueChange = { newTask = it },
                     modifier = Modifier.fillMaxWidth(), label = { Text("Nueva tarea") }, singleLine = true
                 )
+                OutlinedTextField(
+                    value = taskProject, onValueChange = { taskProject = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Proyecto relacionado (opcional)") }, singleLine = true
+                )
+                OutlinedTextField(
+                    value = taskModule, onValueChange = { taskModule = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Módulo") }, singleLine = true
+                )
+                OutlinedTextField(
+                    value = taskPriority, onValueChange = { taskPriority = it.uppercase().take(2) },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Prioridad: P0, P1 o P2") }, singleLine = true
+                )
                 Button(onClick = {
                     val title = newTask.trim()
                     if (title.isNotEmpty() && tasks.size < 100) {
-                        tasks.add(ManagerTask(System.currentTimeMillis(), title, false))
+                        val priority = taskPriority.trim().uppercase().let { if (it in setOf("P0", "P1", "P2")) it else "P1" }
+                        tasks.add(ManagerTask(System.currentTimeMillis(), title, false, taskProject.trim(), taskModule.trim().ifBlank { "General" }, priority))
                         writeManagerTasks(context, tasks)
                         newTask = ""
+                        taskProject = ""
                     } else if (tasks.size >= 100) status = "Límite de 100 tareas alcanzado."
                 }, modifier = Modifier.fillMaxWidth()) { Text("Agregar tarea") }
                 if (tasks.isEmpty()) Text("No hay tareas todavía. Agrega una o usa el plan de la Gerente IA.")
@@ -260,7 +292,14 @@ internal fun AiProjectManagerScreen(context: Context) {
                             tasks[index] = task.copy(done = checked)
                             writeManagerTasks(context, tasks)
                         })
-                        Text(task.title, modifier = Modifier.weight(1f), color = if (task.done) Color.Gray else Color.Unspecified)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(task.title, color = if (task.done) Color.Gray else Color.Unspecified, fontWeight = FontWeight.Medium)
+                            Text(
+                                listOf(task.module, task.project.takeIf { it.isNotBlank() }, task.priority).filterNotNull().joinToString(" · "),
+                                color = Color.Gray,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                         OutlinedButton(onClick = {
                             tasks.removeAt(index)
                             writeManagerTasks(context, tasks)
