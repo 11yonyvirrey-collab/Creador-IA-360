@@ -50,7 +50,8 @@ internal object AiOrchestrator {
         task: AiTask,
         userInput: String,
         conversationContext: String = "",
-        accessToken: String = ""
+        accessToken: String = "",
+        allowOpenAiFallback: Boolean = false
     ): OrchestratedResult {
         require(userInput.isNotBlank()) { "Escribe qué necesitas." }
         val prompt = buildString {
@@ -76,7 +77,7 @@ internal object AiOrchestrator {
         while (attempts < maxAttempts) {
             attempts++
             try {
-                val result = EngineRouter.answer(selected, backendUrl, prompt, accessToken)
+                val result = EngineRouter.answer(selected, backendUrl, prompt, accessToken, allowOpenAiFallback)
                 return OrchestratedResult(result, task, result.attempts)
             } catch (error: Exception) {
                 lastError = error
