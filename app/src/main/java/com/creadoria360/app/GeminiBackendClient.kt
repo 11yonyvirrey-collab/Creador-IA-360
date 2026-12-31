@@ -23,8 +23,17 @@ internal object GeminiBackendClient {
             val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val json = JSONObject(body)
             if (!json.optBoolean("ok", false)) throw IllegalStateException("El servidor no confirmó disponibilidad.")
-            if (!json.optBoolean("configured", false)) throw IllegalStateException("El Worker responde, pero faltan GEMINI_API_KEY o APP_ACCESS_TOKEN.")
-            "Backend configurado y disponible. Aún falta comprobar una generación real de Gemini."
+            if (!json.optBoolean("configured", false)) throw IllegalStateException("El servidor responde, pero faltan APP_ACCESS_TOKEN y al menos una clave de proveedor.")
+            val providers = json.optJSONObject("providers")
+            val gemini = providers?.optBoolean("gemini", false) ?: false
+            val openai = providers?.optBoolean("openai", false) ?: false
+            buildString {
+                append("Backend disponible. ")
+                append(if (gemini) "Gemini configurado." else "Gemini no configurado.")
+                append(" ")
+                append(if (openai) "OpenAI configurado (su uso puede generar cargos)." else "OpenAI no configurado.")
+                append(" Esta comprobación no realiza una generación.")
+            }
         } finally { connection.disconnect() }
     }
 
