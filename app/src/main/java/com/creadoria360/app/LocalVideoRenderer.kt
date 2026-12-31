@@ -32,8 +32,8 @@ internal object LocalVideoRenderer {
             val description = scriptLines.subList(start + 1, end)
                 .filter { it.isNotBlank() && !it.startsWith("DIÁLOGOS", ignoreCase = true) }
                 .joinToString(" ")
-            if (description.isBlank()) scriptLines[start] else "${scriptLines[start]}\\n$description"
-        }.ifEmpty { listOf("ESCENA 1 — HISTORIA\\n${script.take(500)}") }
+            if (description.isBlank()) scriptLines[start] else "${scriptLines[start]}\n$description"
+        }.ifEmpty { listOf("ESCENA 1 — HISTORIA\n${script.take(500)}") }
         val frameCount = durationSeconds * FPS
         val format = MediaFormat.createVideoFormat(MIME, WIDTH, HEIGHT).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfoCompat.COLOR_FORMAT_SURFACE)
