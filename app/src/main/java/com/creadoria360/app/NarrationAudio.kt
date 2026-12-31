@@ -1,0 +1,256 @@
+package com.creadoria360.app
+
+import android.content.Context
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Locale
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/**
+ * Creates offline Spanish narration with the Android TTS engine and muxes it
+ * into the locally rendered MP4. No microphone or network permission is used.
+ */
+internal object NarrationAudio {
+    private data class PcmWav(val bytes: ByteArray, val sampleRate: Int, val channels: Int)
+
+    suspend fun createNarration(context: Context, text: String, wavFile: File) {
+        val cleanText = text.trim().take(12_000)
+        require(cleanText.isNotBlank()) { "No hay texto para narrar." }
+        withContext(Dispatchers.Main.immediate) {
+            suspendCancellableCoroutine<Unit> { continuation ->
+                var engine: TextToSpeech? = null
+                var finished = false
+                fun finish(error: Throwable? = null) {
+                    if (finished) return
+                    finished = true
+                    runCatching { engine?.shutdown() }
+                    if (continuation.isActive) {
+                        if (error == null) continuation.resume(Unit)
+                        else continuation.resumeWithException(error)
+                    }
+                }
+                continuation.invokeOnCancellation { runCatching { engine?.shutdown() } }
+                engine = TextToSpeech(context.applicationContext) { status ->
+                    val tts = engine ?: return@TextToSpeech
+                    if (status != TextToSpeech.SUCCESS) {
+                        finish(IllegalStateException("No se pudo iniciar el motor de voz de Android."))
+                        return@TextToSpeech
+                    }
+                    val language = tts.setLanguage(Locale("es", "MX"))
+                    if (language == TextToSpeech.LANG_MISSING_DATA || language == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        finish(IllegalStateException("El dispositivo no tiene una voz española compatible."))
+                        return@TextToSpeech
+                    }
+                    tts.setSpeechRate(1.0f)
+                    tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String) = Unit
+                        override fun onDone(utteranceId: String) = finish()
+                        override fun onError(utteranceId: String) =
+                            finish(IllegalStateException("El motor de voz no pudo crear la narración."))
+                    })
+                    wavFile.parentFile?.mkdirs()
+                    val result = tts.synthesizeToFile(cleanText, android.os.Bundle(), wavFile, "creador360-narration")
+                    if (result == TextToSpeech.ERROR) {
+                        finish(IllegalStateException("No se pudo sintetizar la narración en este dispositivo."))
+                    }
+                }
+            }
+        }
+        check(wavFile.isFile && wavFile.length() > 44L) {
+            "El motor de voz no generó un archivo de audio válido."
+        }
+    }
+
+    fun muxVideoWithNarration(videoFile: File, wavFile: File, outputFile: File) {
+        val pcm = readPcmWav(wavFile)
+        val encodedAudio = File(outputFile.parentFile, outputFile.nameWithoutExtension + "-voice.m4a")
+        try {
+            encodeAac(pcm, encodedAudio)
+            muxTracks(videoFile, encodedAudio, outputFile)
+        } finally {
+            encodedAudio.delete()
+        }
+    }
+
+    private fun readPcmWav(file: File): PcmWav {
+        val data = file.readBytes()
+        require(data.size >= 44 && String(data, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+            String(data, 8, 4, Charsets.US_ASCII) == "WAVE") {
+            "El motor de voz devolvió un WAV no compatible."
+        }
+        val header = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
+        var offset = 12
+        var format = -1
+        var channels = 0
+        var sampleRate = 0
+        var bits = 0
+        var pcmOffset = -1
+        var pcmSize = 0
+        while (offset + 8 <= data.size) {
+            val chunk = String(data, offset, 4, Charsets.US_ASCII)
+            val size = header.getInt(offset + 4).coerceAtLeast(0)
+            val start = offset + 8
+            if (start + size > data.size) break
+            when (chunk) {
+                "fmt " -> if (size >= 16) {
+                    format = header.getShort(start).toInt() and 0xffff
+                    channels = header.getShort(start + 2).toInt() and 0xffff
+                    sampleRate = header.getInt(start + 4)
+                    bits = header.getShort(start + 14).toInt() and 0xffff
+                }
+                "data" -> {
+                    pcmOffset = start
+                    pcmSize = size
+                    break
+                }
+            }
+            offset = start + size + (size and 1)
+        }
+        require(format == 1 && bits == 16 && channels in 1..2 && sampleRate >= 8_000 &&
+            pcmOffset >= 0 && pcmSize > 0) {
+            "El formato de audio de la voz no es PCM de 16 bits compatible."
+        }
+        val frameBytes = channels * 2
+        val usableSize = pcmSize - (pcmSize % frameBytes)
+        return PcmWav(data.copyOfRange(pcmOffset, pcmOffset + usableSize), sampleRate, channels)
+    }
+
+    private fun encodeAac(pcm: PcmWav, output: File) {
+        val format = MediaFormat.createAudioFormat("audio/mp4a-latm", pcm.sampleRate, pcm.channels).apply {
+            setInteger(MediaFormat.KEY_AAC_PROFILE, android.media.MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            setInteger(MediaFormat.KEY_BIT_RATE, 96_000)
+            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16_384)
+        }
+        val encoder = MediaCodec.createEncoderByType("audio/mp4a-latm")
+        val muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        var muxerStarted = false
+        var track = -1
+        var inputOffset = 0
+        var inputEnded = false
+        var outputEnded = false
+        val info = MediaCodec.BufferInfo()
+        val frameBytes = pcm.channels * 2
+        try {
+            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            encoder.start()
+            while (!outputEnded) {
+                if (!inputEnded) {
+                    val inputIndex = encoder.dequeueInputBuffer(10_000)
+                    if (inputIndex >= 0) {
+                        val input = encoder.getInputBuffer(inputIndex)
+                            ?: error("No se pudo acceder al búfer de audio.")
+                        input.clear()
+                        val remaining = pcm.bytes.size - inputOffset
+                        if (remaining <= 0) {
+                            val pts = pcm.bytes.size.toLong() * 1_000_000L / (pcm.sampleRate.toLong() * frameBytes)
+                            encoder.queueInputBuffer(inputIndex, 0, 0, pts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputEnded = true
+                        } else {
+                            var count = minOf(input.remaining(), remaining)
+                            count -= count % frameBytes
+                            if (count == 0) count = minOf(remaining, frameBytes)
+                            input.put(pcm.bytes, inputOffset, count)
+                            val pts = inputOffset.toLong() * 1_000_000L / (pcm.sampleRate.toLong() * frameBytes)
+                            encoder.queueInputBuffer(inputIndex, 0, count, pts, 0)
+                            inputOffset += count
+                        }
+                    }
+                }
+                val outputIndex = encoder.dequeueOutputBuffer(info, 10_000)
+                when {
+                    outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        check(!muxerStarted) { "El formato AAC cambió inesperadamente." }
+                        track = muxer.addTrack(encoder.outputFormat)
+                        muxer.start()
+                        muxerStarted = true
+                    }
+                    outputIndex >= 0 -> {
+                        val buffer = encoder.getOutputBuffer(outputIndex)
+                        if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) info.size = 0
+                        if (info.size > 0) {
+                            check(muxerStarted) { "No se pudo iniciar el contenedor de audio." }
+                            buffer!!.position(info.offset)
+                            buffer.limit(info.offset + info.size)
+                            muxer.writeSampleData(track, buffer, info)
+                        }
+                        outputEnded = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                        encoder.releaseOutputBuffer(outputIndex, false)
+                    }
+                }
+            }
+        } finally {
+            runCatching { encoder.stop() }
+            encoder.release()
+            if (muxerStarted) runCatching { muxer.stop() }
+            muxer.release()
+        }
+    }
+
+    private fun muxTracks(videoFile: File, audioFile: File, outputFile: File) {
+        val video = MediaExtractor()
+        val audio = MediaExtractor()
+        val muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        var started = false
+        try {
+            video.setDataSource(videoFile.absolutePath)
+            audio.setDataSource(audioFile.absolutePath)
+            val videoTrack = (0 until video.trackCount).firstOrNull {
+                video.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+            } ?: error("El MP4 temporal no contiene una pista de video.")
+            val audioTrack = (0 until audio.trackCount).firstOrNull {
+                audio.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == "audio/mp4a-latm"
+            } ?: error("No se pudo crear la pista AAC de narración.")
+            val videoFormat = video.getTrackFormat(videoTrack)
+            val maxDuration = runCatching { videoFormat.getLong(MediaFormat.KEY_DURATION) }.getOrDefault(Long.MAX_VALUE)
+            video.selectTrack(videoTrack)
+            audio.selectTrack(audioTrack)
+            val outVideoTrack = muxer.addTrack(videoFormat)
+            val outAudioTrack = muxer.addTrack(audio.getTrackFormat(audioTrack))
+            muxer.start()
+            started = true
+            val videoBuffer = ByteBuffer.allocate(1 shl 20)
+            val audioBuffer = ByteBuffer.allocate(1 shl 20)
+            val videoInfo = MediaCodec.BufferInfo()
+            val audioInfo = MediaCodec.BufferInfo()
+            var videoDone = false
+            var audioDone = false
+            while (!videoDone || !audioDone) {
+                val videoTime = if (videoDone) Long.MAX_VALUE else video.sampleTime
+                val audioTime = if (audioDone) Long.MAX_VALUE else audio.sampleTime
+                val useVideo = videoTime <= audioTime
+                val extractor = if (useVideo) video else audio
+                val time = if (useVideo) videoTime else audioTime
+                if (time < 0 || (!useVideo && time >= maxDuration)) {
+                    if (useVideo) videoDone = true else audioDone = true
+                    continue
+                }
+                val buffer = if (useVideo) videoBuffer else audioBuffer
+                val size = extractor.readSampleData(buffer, 0)
+                if (size < 0) {
+                    if (useVideo) videoDone = true else audioDone = true
+                    continue
+                }
+                val info = if (useVideo) videoInfo else audioInfo
+                info.set(0, size, time, extractor.sampleFlags)
+                muxer.writeSampleData(if (useVideo) outVideoTrack else outAudioTrack, buffer, info)
+                extractor.advance()
+            }
+        } finally {
+            if (started) runCatching { muxer.stop() }
+            muxer.release()
+            video.release()
+            audio.release()
+        }
+    }
+}
