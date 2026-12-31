@@ -128,13 +128,20 @@ internal object LocalVideoRenderer {
         drawWrapped(canvas, paint, title.ifBlank { "Mi video" }, 54f, 300f, WIDTH - 108f, 66f, 3)
         val panel = RectF(42f, 590f, WIDTH - 42f, 1010f)
         if (image != null && !image.isRecycled) {
-            val scale = maxOf(panel.width() / image.width.toFloat(), panel.height() / image.height.toFloat())
-            val left = panel.centerX() - image.width * scale / 2f
-            val top = panel.centerY() - image.height * scale / 2f
+            val baseScale = maxOf(panel.width() / image.width.toFloat(), panel.height() / image.height.toFloat())
+            // Gentle Ken Burns motion: alternate zoom-in and zoom-out between scenes.
+            val motion = if (number % 2 == 0) 1f - progress else progress
+            val animatedScale = baseScale * (1.02f + 0.06f * motion.coerceIn(0f, 1f))
+            val imageWidth = image.width * animatedScale
+            val imageHeight = image.height * animatedScale
+            val panX = (progress - 0.5f) * panel.width() * 0.035f
+            val panY = (if (number % 2 == 0) 0.5f - progress else progress - 0.5f) * panel.height() * 0.02f
+            val left = panel.centerX() - imageWidth / 2f + panX
+            val top = panel.centerY() - imageHeight / 2f + panY
             canvas.save()
             canvas.clipPath(Path().apply { addRoundRect(panel, 32f, 32f, Path.Direction.CW) })
             canvas.translate(left, top)
-            canvas.scale(scale, scale)
+            canvas.scale(animatedScale, animatedScale)
             canvas.drawBitmap(image, 0f, 0f, paint)
             canvas.restore()
             paint.color = Color.argb(155, 20, 18, 36)
