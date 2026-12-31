@@ -13,7 +13,7 @@ Aplicación Android independiente para planificación y creación asistida de co
 - Java y Kotlin JVM target: 17
 - Gradle: 8.9
 
-La compilación Debug de GitHub Actions #170 se completó correctamente en el commit `7d9271fa283e6b6fb8bd56396075153d9b102ff8` (artefacto `Creador-IA-360-v1.8.0-debug`, ID `18292567831`). Las 9 pruebas del backend pasaron y `assembleDebug` terminó correctamente. El artefacto Debug no está firmado como Release porque faltan los secretos de la clave original. Esto confirma la compilación, no una prueba de instalación o funcionamiento en un dispositivo físico.
+La compilación Debug de GitHub Actions #172 se completó correctamente en el commit `034d9d89775bdca464d5d24aaf352413e58203a5` (artefacto `Creador-IA-360-v1.8.0-debug`, ID `18293628531`, tamaño aproximado 17.1 MB). Las 11 pruebas del backend pasaron y `assembleDebug` terminó correctamente. El artefacto Debug no está firmado como Release porque faltan los secretos de la clave original. Esto confirma la compilación, no una prueba de instalación o funcionamiento en un dispositivo físico.
 
 ## Áreas funcionales
 
