@@ -33,6 +33,36 @@ class BackgroundMusicMixerTest {
     }
 
     @Test
+    fun readsWavWithDataBeforeFormatAndOddSizedUnknownChunk() {
+        val format = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putShort(1)
+            putShort(1)
+            putInt(8_000)
+            putInt(16_000)
+            putShort(2)
+            putShort(16)
+        }.array()
+        val data = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
+            .putShort(16_384).putShort(-16_384).array()
+        val music = wavWithChunks(
+            "unusual-layout.wav",
+            listOf(
+                "data" to data,
+                "JUNK" to byteArrayOf(1, 2, 3),
+                "fmt " to format
+            )
+        )
+        val output = File(temporaryFolder.root, "unusual-layout-mixed.wav")
+
+        BackgroundMusicMixer.mixToWav(null, music, output, 0.5f, 1)
+
+        val samples = ByteBuffer.wrap(output.readBytes(), 44, output.length().toInt() - 44)
+            .order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(8_191, samples.short.toInt())
+        assertEquals(-8_191, samples.short.toInt())
+    }
+
+    @Test
     fun zeroMusicVolumeKeepsNarrationUnchanged() {
         val narration = wav("voice.wav", 8_000, 1, shortArrayOf(-12_000, 6_000))
         val music = wav("music.wav", 8_000, 1, shortArrayOf(20_000, 20_000))
@@ -118,6 +148,24 @@ class BackgroundMusicMixerTest {
     fun rejectsNonWavInput() {
         val invalid = File(temporaryFolder.root, "invalid.wav").apply { writeText("not audio") }
         BackgroundMusicMixer.mixToWav(null, invalid, File(temporaryFolder.root, "out.wav"), 0.2f, 1)
+    }
+
+    private fun wavWithChunks(name: String, chunks: List<Pair<String, ByteArray>>): File {
+        val body = java.io.ByteArrayOutputStream().apply {
+            write("WAVE".toByteArray(Charsets.US_ASCII))
+            chunks.forEach { (id, payload) ->
+                write(id.toByteArray(Charsets.US_ASCII))
+                write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(payload.size).array())
+                write(payload)
+                if (payload.size % 2 != 0) write(0)
+            }
+        }.toByteArray()
+        val bytes = ByteBuffer.allocate(8 + body.size).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray(Charsets.US_ASCII))
+            putInt(body.size)
+            put(body)
+        }.array()
+        return File(temporaryFolder.root, name).apply { writeBytes(bytes) }
     }
 
     private fun wav(name: String, sampleRate: Int, channels: Int, samples: ShortArray): File {
