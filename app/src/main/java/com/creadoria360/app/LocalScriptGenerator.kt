@@ -10,6 +10,7 @@ internal object LocalScriptGenerator {
         style: String,
         duration: String,
         voice: Boolean,
+        productionContext: String = "",
         seed: Long = System.nanoTime()
     ): String {
         val random = Random(seed)
@@ -88,7 +89,13 @@ internal object LocalScriptGenerator {
             append("DURACIÓN OBJETIVO: $duration\n")
             append("VOZ: ${if (voice) "Español mexicano" else "Sin voz"}\n\n")
             append(scenes.joinToString("\n\n"))
-            append("\n\nNOTA: Borrador creativo local con variaciones. Para diálogos más específicos y complejos, configura un motor IA remoto.")
+            if (productionContext.isNotBlank()) {
+                append("\n\nREFERENCIA DE CONTINUIDAD (consulta manual):\n")
+                append(productionContext.take(8_000))
+                append("\n\nNOTA: el generador local no interpreta ni aplica automáticamente la Biblia; usa esta referencia para revisar y corregir el borrador. Configura un motor IA remoto para generación contextual.")
+            } else {
+                append("\n\nNOTA: Borrador creativo local con variaciones. Para diálogos más específicos y complejos, configura un motor IA remoto.")
+            }
         }
     }
 
