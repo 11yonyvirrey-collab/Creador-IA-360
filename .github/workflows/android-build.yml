@@ -67,22 +67,27 @@ jobs:
         run: |
           set -euo pipefail
           ARCHIVE="$RUNNER_TEMP/sherpa-onnx-v2.0.4-android.tar.bz2"
+          STAGING="$RUNNER_TEMP/sherpa-android"
           URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-android.tar.bz2"
           EXPECTED_SHA256="f173fd0253aba5a2258816a72dc2789e34f9a7ac27d29994e347adb9bdfe7305"
           curl --fail --location --retry 3 "$URL" --output "$ARCHIVE"
           echo "$EXPECTED_SHA256  $ARCHIVE" | sha256sum --check
-          mkdir -p "$RUNNER_TEMP/sherpa-android"
-          tar -xjf "$ARCHIVE" -C "$RUNNER_TEMP/sherpa-android" \
-            jniLibs/arm64-v8a jniLibs/armeabi-v7a jniLibs/x86 jniLibs/x86_64
+          mkdir -p "$STAGING"
+          tar -xjf "$ARCHIVE" -C "$STAGING"
+          JNI_ROOT="$(find "$STAGING" -type d -name jniLibs -print -quit)"
+          test -n "$JNI_ROOT"
           for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
-            SOURCE="$RUNNER_TEMP/sherpa-android/jniLibs/$ABI"
-            DEST="app/src/main/jniLibs/$ABI"
-            mkdir -p "$DEST"
-            find "$SOURCE" -maxdepth 1 -type f -name '*.so' -exec cp {} "$DEST/" \;
+            SOURCE="$JNI_ROOT/$ABI"
+            if [ -d "$SOURCE" ]; then
+              DEST="app/src/main/jniLibs/$ABI"
+              mkdir -p "$DEST"
+              find "$SOURCE" -maxdepth 1 -type f -name '*.so' -exec cp {} "$DEST/" \;
+            fi
           done
           test -s app/src/main/jniLibs/arm64-v8a/libsherpa-onnx-jni.so
+          test -s app/src/main/jniLibs/arm64-v8a/libonnxruntime.so
           find app/src/main/jniLibs -type f -name '*.so' -print
-          rm -rf "$RUNNER_TEMP/sherpa-android" "$ARCHIVE"
+          rm -rf "$STAGING" "$ARCHIVE"
 
       - name: Run Android unit tests
         run: ./gradlew --no-daemon --stacktrace -Pandroid.useAndroidX=true testDebugUnitTest
