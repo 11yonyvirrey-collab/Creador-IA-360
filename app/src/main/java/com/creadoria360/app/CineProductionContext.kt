@@ -1,0 +1,56 @@
+package com.creadoria360.app
+
+import android.content.Context
+import org.json.JSONArray
+
+/** Read-only bridge from Cine IA Studio to the main script generator. */
+internal object CineProductionContext {
+    fun read(context: Context, projectName: String): String {
+        val prefs = context.getSharedPreferences("creador_ia_360_project", Context.MODE_PRIVATE)
+        val cineTitle = prefs.getString("cine_title", "")?.trim().orEmpty()
+        val title = cineTitle.ifBlank { projectName.trim() }
+        val premise = prefs.getString("cine_premise", "")?.trim().orEmpty()
+        val characters = prefs.getString("cine_characters", "")?.trim().orEmpty()
+        val bible = prefs.getString("cine_master_bible_v1", "")?.trim().orEmpty()
+        val continuity = prefs.getString("cine_continuity_notes_v1", "")?.trim().orEmpty()
+        val episode = prefs.getString("cine_episode_focus_v1", "")?.trim().orEmpty()
+        val records = runCatching {
+            val array = JSONArray(prefs.getString("production_continuity_records_v1", "[]") ?: "[]")
+            buildList {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val owner = item.optString("project").trim()
+                    if (owner.isNotBlank() && !owner.equals(title, true) && !owner.equals(projectName.trim(), true)) continue
+                    val name = item.optString("name").trim()
+                    if (name.isBlank()) continue
+                    add(buildString {
+                        append("- ${item.optString("type", "Referencia")}: $name")
+                        item.optString("episodeScene").trim().takeIf { it.isNotBlank() }?.let { append("; episodio/escena: $it") }
+                        item.optString("appearance").trim().takeIf { it.isNotBlank() }?.let { append("; apariencia/vestuario: $it") }
+                        item.optString("voice").trim().takeIf { it.isNotBlank() }?.let { append("; voz/sonido: $it") }
+                        item.optString("notes").trim().takeIf { it.isNotBlank() }?.let { append("; continuidad: $it") }
+                    })
+                }
+            }
+        }.getOrDefault(emptyList())
+        val sections = listOf(
+            "PRODUCCIÓN" to title,
+            "PREMISA" to premise,
+            "PERSONAJES" to characters,
+            "BIBLIA MAESTRA / CANON" to bible,
+            "REGISTRO DE CONTINUIDAD" to continuity,
+            "EPISODIO O SECUENCIA ACTUAL" to episode,
+            "FICHAS DE CONTINUIDAD" to records.joinToString("\n")
+        ).filter { it.second.isNotBlank() }
+        if (sections.isEmpty()) return "CONTEXTO DE PRODUCCIÓN: no hay Biblia ni fichas guardadas. No inventes canon previo."
+        return buildString {
+            append("CONTEXTO DE PRODUCCIÓN — DATOS GUARDADOS; TRÁTALOS COMO CANON:\n")
+            sections.forEach { (label, value) ->
+                append("\n$label:\n")
+                append(value.take(4_000))
+                append('\n')
+            }
+            append("\nRespeta nombres, apariencia, vestuario, voz, relaciones y cronología. No cambies hechos establecidos; señala contradicciones y marca POR DEFINIR lo que no esté documentado.")
+        }.take(12_000)
+    }
+}
