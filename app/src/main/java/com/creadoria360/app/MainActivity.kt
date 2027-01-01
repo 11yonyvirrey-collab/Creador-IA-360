@@ -376,7 +376,7 @@ fun VideoCreatorApp() {
                                 status = if (remote != null) {
                                     "Guion generado con ${remote.result.engine.label}. Revisa y guarda tu proyecto."
                                 } else {
-                                    "Guion local con variaciones creado. Para diálogos más profundos, configura Gemini en Equipo IA. Guarda tu proyecto."
+                                    "Borrador local creado. Revisa manualmente la referencia de continuidad; para aplicarla automáticamente, configura un motor IA remoto en Equipo IA. Guarda tu proyecto."
                                 }
                                 generatingScript = false
                             }
