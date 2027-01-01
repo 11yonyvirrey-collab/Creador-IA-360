@@ -44,6 +44,10 @@ internal object CharacterDialogueAudio {
         require(durationSeconds in 1..600) { "La duración del video no es válida." }
         val lines = CharacterDialogueParser.parse(script)
         require(lines.isNotEmpty()) { "El guion no contiene líneas de diálogo reconocibles." }
+        // Assign one stable local voice slot per character for the whole export.
+        // If the device has fewer voices than characters, slots are reused safely.
+        val speakerVoiceIndices = lines.map { it.speaker }.distinct().sorted()
+            .mapIndexed { index, speaker -> speaker to index }.toMap()
         val pcm = ByteArrayOutputStream()
         val sceneCount = StoryboardSceneParser.parse(script).size.coerceAtLeast(1)
         var sampleRate = 0
@@ -54,7 +58,7 @@ internal object CharacterDialogueAudio {
             val temp = File(output.parentFile, output.nameWithoutExtension + "-line-$index.wav")
             try {
                 val pitch = pitchForSpeaker(line.speaker)
-                NarrationAudio.createNarration(context, line.text, temp, pitch)
+                NarrationAudio.createNarration(context, line.text, temp, pitch, speakerVoiceIndices[line.speaker])
                 val decoded = readWav(temp)
                 if (sampleRate == 0) {
                     sampleRate = decoded.sampleRate
