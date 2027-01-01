@@ -125,6 +125,8 @@ internal fun VideoExportScreen(context: Context) {
                                 finalVideo.inputStream().use { it.copyTo(output) }
                             } ?: error("No se pudo abrir el archivo de destino.")
                             when {
+                                includeNarration && selectedMusic != null && dialogueLines.isNotEmpty() -> "MP4 exportado con narración, diálogos de personajes y música de fondo."
+                                includeNarration && dialogueLines.isNotEmpty() -> "MP4 exportado con narración y diálogos de personajes."
                                 includeNarration && selectedMusic != null -> "MP4 exportado con narración y música de fondo."
                                 includeNarration -> "MP4 exportado con narración en español."
                                 selectedMusic != null -> "MP4 exportado con música de fondo."
