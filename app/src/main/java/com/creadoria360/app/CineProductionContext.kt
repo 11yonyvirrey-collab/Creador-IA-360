@@ -22,6 +22,29 @@ internal object CineProductionContext {
         val bible = prefs.getString("cine_master_bible_v1", "")?.trim().orEmpty()
         val continuity = prefs.getString("cine_continuity_notes_v1", "")?.trim().orEmpty()
         val episode = prefs.getString("cine_episode_focus_v1", "")?.trim().orEmpty()
+        val shots = runCatching {
+            val array = JSONArray(prefs.getString("production_storyboard_shots_v1", "[]") ?: "[]")
+            buildList {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val owner = item.optString("project").trim()
+                    if (owner.isNotBlank() && !owner.equals(title, true) && !owner.equals(projectName.trim(), true)) continue
+                    val shotTitle = item.optString("title").trim()
+                    if (shotTitle.isBlank()) continue
+                    add(buildString {
+                        append("- Plano ${item.optString("number").ifBlank { "s/n" }}: $shotTitle")
+                        item.optString("episode").trim().takeIf { it.isNotBlank() }?.let { append("; episodio: $it") }
+                        item.optString("scene").trim().takeIf { it.isNotBlank() }?.let { append("; escena: $it") }
+                        item.optString("framing").trim().takeIf { it.isNotBlank() }?.let { append("; encuadre: $it") }
+                        item.optString("angle").trim().takeIf { it.isNotBlank() }?.let { append("; ángulo: $it") }
+                        item.optString("movement").trim().takeIf { it.isNotBlank() }?.let { append("; cámara: $it") }
+                        item.optString("duration").trim().takeIf { it.isNotBlank() }?.let { append("; duración: $it") }
+                        item.optString("visual").trim().takeIf { it.isNotBlank() }?.let { append("; referencia visual: $it") }
+                        item.optString("notes").trim().takeIf { it.isNotBlank() }?.let { append("; notas: $it") }
+                    })
+                }
+            }
+        }.getOrDefault(emptyList())
         val records = runCatching {
             val array = JSONArray(prefs.getString("production_continuity_records_v1", "[]") ?: "[]")
             buildList {
@@ -51,7 +74,8 @@ internal object CineProductionContext {
             "BIBLIA MAESTRA / CANON" to bible,
             "REGISTRO DE CONTINUIDAD" to continuity,
             "EPISODIO O SECUENCIA ACTUAL" to episode,
-            "FICHAS DE CONTINUIDAD" to records.joinToString("\n")
+            "FICHAS DE CONTINUIDAD" to records.joinToString("\n"),
+            "STORYBOARD Y PLANOS DEL PROYECTO" to shots.joinToString("\n")
         ).filter { it.second.isNotBlank() }
         if (sections.isEmpty()) return "CONTEXTO DE PRODUCCIÓN: no hay Biblia ni fichas guardadas. No inventes canon previo."
         return buildString {
