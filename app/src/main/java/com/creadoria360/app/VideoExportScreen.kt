@@ -94,8 +94,9 @@ internal fun VideoExportScreen(context: Context) {
                                 scope.launch(Dispatchers.Main.immediate) { progress = value }
                             }
                             val dialogueLines = CharacterDialogueParser.parse(script)
-                            if (includeNarration) {
-                                val spokenNarration = CharacterDialogueAudio.narrationText(script).ifBlank { script }
+                            val spokenNarration = CharacterDialogueAudio.narrationText(script)
+                            val hasNarration = includeNarration && spokenNarration.isNotBlank()
+                            if (hasNarration) {
                                 NarrationAudio.createNarration(context, spokenNarration, wav)
                             }
                             if (dialogueLines.isNotEmpty()) {
@@ -111,7 +112,7 @@ internal fun VideoExportScreen(context: Context) {
                                     CharacterDialogueAudio.createSilenceTrack(music, seconds)
                                 }
                                 val audioToMux = BackgroundMusicMixer.mixToWav(
-                                    narrationWav = if (includeNarration && wav.isFile) wav else null,
+                                    narrationWav = if (hasNarration && wav.isFile) wav else null,
                                     musicWav = music,
                                     outputWav = mixed,
                                     musicVolume = if (selectedMusic == null) 0f else musicVolume,
@@ -125,12 +126,12 @@ internal fun VideoExportScreen(context: Context) {
                                 finalVideo.inputStream().use { it.copyTo(output) }
                             } ?: error("No se pudo abrir el archivo de destino.")
                             when {
-                                includeNarration && selectedMusic != null && dialogueLines.isNotEmpty() -> "MP4 exportado con narración, diálogos de personajes y música de fondo."
-                                !includeNarration && selectedMusic != null && dialogueLines.isNotEmpty() -> "MP4 exportado con diálogos de personajes y música de fondo."
-                                includeNarration && dialogueLines.isNotEmpty() -> "MP4 exportado con narración y diálogos de personajes."
-                                !includeNarration && dialogueLines.isNotEmpty() -> "MP4 exportado con diálogos de personajes."
-                                includeNarration && selectedMusic != null -> "MP4 exportado con narración y música de fondo."
-                                includeNarration -> "MP4 exportado con narración en español."
+                                hasNarration && selectedMusic != null && dialogueLines.isNotEmpty() -> "MP4 exportado con narración, diálogos de personajes y música de fondo."
+                                !hasNarration && selectedMusic != null && dialogueLines.isNotEmpty() -> "MP4 exportado con diálogos de personajes y música de fondo."
+                                hasNarration && dialogueLines.isNotEmpty() -> "MP4 exportado con narración y diálogos de personajes."
+                                !hasNarration && dialogueLines.isNotEmpty() -> "MP4 exportado con diálogos de personajes."
+                                hasNarration && selectedMusic != null -> "MP4 exportado con narración y música de fondo."
+                                hasNarration -> "MP4 exportado con narración en español."
                                 selectedMusic != null -> "MP4 exportado con música de fondo."
                                 else -> "MP4 exportado correctamente con ${sceneBitmaps.size} imagen(es) de escena."
                             }
