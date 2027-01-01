@@ -60,6 +60,38 @@ internal object CharacterDialogueAudio {
         writeWav(output, pcm.toByteArray(), sampleRate, channels)
     }
 
+    fun createSilenceTrack(output: File, durationSeconds: Int, sampleRate: Int = 22_050) {
+        require(durationSeconds in 1..600 && sampleRate in 8_000..96_000)
+        val channels = 1
+        val pcmSize = Math.multiplyExact(Math.multiplyExact(sampleRate, durationSeconds), channels * 2)
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray(Charsets.US_ASCII))
+            putInt(36 + pcmSize)
+            put("WAVE".toByteArray(Charsets.US_ASCII))
+            put("fmt ".toByteArray(Charsets.US_ASCII))
+            putInt(16)
+            putShort(1)
+            putShort(channels.toShort())
+            putInt(sampleRate)
+            putInt(sampleRate * channels * 2)
+            putShort((channels * 2).toShort())
+            putShort(16)
+            put("data".toByteArray(Charsets.US_ASCII))
+            putInt(pcmSize)
+        }.array()
+        output.parentFile?.mkdirs()
+        output.outputStream().buffered().use { stream ->
+            stream.write(header)
+            val silence = ByteArray(64 * 1024)
+            var remaining = pcmSize
+            while (remaining > 0) {
+                val count = minOf(remaining, silence.size)
+                stream.write(silence, 0, count)
+                remaining -= count
+            }
+        }
+    }
+
     private fun pitchForSpeaker(speaker: String): Float {
         val normalized = speaker.trim().lowercase()
         val slot = (abs(normalized.hashCode()) % 3)
