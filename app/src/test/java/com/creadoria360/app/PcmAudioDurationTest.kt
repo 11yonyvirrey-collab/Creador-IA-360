@@ -1,6 +1,7 @@
 package com.creadoria360.app
 
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PcmAudioDurationTest {
@@ -20,7 +21,7 @@ class PcmAudioDurationTest {
         val trimmed = PcmAudioDuration.trim(pcm, sampleRate = 48_000, channels = 2, durationSeconds = 2)
 
         assertArrayEquals(pcm.copyOf(48_000 * 2 * 2 * 2), trimmed)
-        assert(trimmed.size % 4 == 0)
+        assertEquals(0, trimmed.size % 4)
     }
 
     @Test
