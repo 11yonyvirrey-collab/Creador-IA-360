@@ -172,7 +172,10 @@ export function createDurableObjectJobStore(namespace) {
     return body;
   };
   return {
-    getByIdempotencyKey: key => call(`/jobs/idempotency/${encodeURIComponent(key)}`),
+    getByIdempotencyKey: async key => {
+      try { return await call(`/jobs/idempotency/${encodeURIComponent(key)}`); }
+      catch (error) { if (error.status === 404) return null; throw error; }
+    },
     put: (record, idempotencyKey) => call("/jobs", {
       method: "POST",
       headers: { "content-type": "application/json" },
