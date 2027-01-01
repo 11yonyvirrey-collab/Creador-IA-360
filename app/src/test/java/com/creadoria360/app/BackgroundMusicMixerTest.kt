@@ -62,6 +62,22 @@ class BackgroundMusicMixerTest {
         assertEquals(-8_191, samples.short.toInt())
     }
 
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsWavWithInvalidPcmBlockAlignment() {
+        val music = wav("bad-alignment.wav", 8_000, 1, shortArrayOf(1_000, -1_000))
+        val bytes = music.readBytes()
+        ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).putShort(32, 4)
+        music.writeBytes(bytes)
+
+        BackgroundMusicMixer.mixToWav(
+            null,
+            music,
+            File(temporaryFolder.root, "invalid-alignment.wav"),
+            0.5f,
+            1
+        )
+    }
+
     @Test
     fun zeroMusicVolumeKeepsNarrationUnchanged() {
         val narration = wav("voice.wav", 8_000, 1, shortArrayOf(-12_000, 6_000))
