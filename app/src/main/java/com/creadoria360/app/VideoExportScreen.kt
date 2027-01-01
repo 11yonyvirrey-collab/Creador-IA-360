@@ -97,12 +97,12 @@ internal fun VideoExportScreen(context: Context) {
                             if (includeNarration) {
                                 val spokenNarration = CharacterDialogueAudio.narrationText(script).ifBlank { script }
                                 NarrationAudio.createNarration(context, spokenNarration, wav)
-                                if (dialogueLines.isNotEmpty()) {
-                                    CharacterDialogueAudio.createDialogueTrack(context, script, dialogue, seconds)
-                                }
+                            }
+                            if (dialogueLines.isNotEmpty()) {
+                                CharacterDialogueAudio.createDialogueTrack(context, script, dialogue, seconds)
                             }
                             val selectedMusic = musicUri
-                            val finalVideo = if (includeNarration || selectedMusic != null) {
+                            val finalVideo = if (includeNarration || dialogueLines.isNotEmpty() || selectedMusic != null) {
                                 if (selectedMusic != null) {
                                     context.contentResolver.openInputStream(selectedMusic)?.use { input ->
                                         music.outputStream().use { output -> input.copyTo(output) }
@@ -116,7 +116,7 @@ internal fun VideoExportScreen(context: Context) {
                                     outputWav = mixed,
                                     musicVolume = if (selectedMusic == null) 0f else musicVolume,
                                     durationSeconds = seconds,
-                                    dialogueWav = if (includeNarration && dialogue.isFile) dialogue else null
+                                    dialogueWav = if (dialogue.isFile) dialogue else null
                                 )
                                 NarrationAudio.muxVideoWithNarration(temp, audioToMux, narrated, seconds)
                                 narrated
@@ -126,7 +126,9 @@ internal fun VideoExportScreen(context: Context) {
                             } ?: error("No se pudo abrir el archivo de destino.")
                             when {
                                 includeNarration && selectedMusic != null && dialogueLines.isNotEmpty() -> "MP4 exportado con narración, diálogos de personajes y música de fondo."
+                                !includeNarration && selectedMusic != null && dialogueLines.isNotEmpty() -> "MP4 exportado con diálogos de personajes y música de fondo."
                                 includeNarration && dialogueLines.isNotEmpty() -> "MP4 exportado con narración y diálogos de personajes."
+                                !includeNarration && dialogueLines.isNotEmpty() -> "MP4 exportado con diálogos de personajes."
                                 includeNarration && selectedMusic != null -> "MP4 exportado con narración y música de fondo."
                                 includeNarration -> "MP4 exportado con narración en español."
                                 selectedMusic != null -> "MP4 exportado con música de fondo."
