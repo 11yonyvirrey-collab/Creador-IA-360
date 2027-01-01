@@ -48,6 +48,14 @@ internal object SupertonicModelManager {
     suspend fun download(context: Context, onProgress: (Int) -> Unit = {}): File =
         withContext(Dispatchers.IO) {
             require(URL(DOWNLOAD_URL).protocol == "https") { "La descarga debe usar HTTPS." }
+            var lastProgress = -1
+            fun reportProgress(value: Int) {
+                val bounded = value.coerceIn(0, 100)
+                if (bounded != lastProgress) {
+                    lastProgress = bounded
+                    onProgress(bounded)
+                }
+            }
             if (isInstalled(context)) {
                 reportProgress(100)
                 return@withContext modelDirectory(context)
@@ -57,14 +65,6 @@ internal object SupertonicModelManager {
                 "Se necesitan al menos 500 MB libres para instalar el modelo."
             }
             val jobContext = currentCoroutineContext()
-            var lastProgress = -1
-            fun reportProgress(value: Int) {
-                val bounded = value.coerceIn(0, 100)
-                if (bounded != lastProgress) {
-                    lastProgress = bounded
-                    onProgress(bounded)
-                }
-            }
             val archive = File(context.cacheDir, ARCHIVE_NAME)
             val parent = File(context.filesDir, "tts-models")
             val staging = File(parent, ".supertonic-staging")

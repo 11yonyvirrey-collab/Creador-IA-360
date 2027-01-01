@@ -14,46 +14,48 @@ import java.nio.ByteOrder
 
 /** One reusable native TTS session for a complete video export. */
 internal class SupertonicVoiceSession(modelDirectory: File) : Closeable {
-    private val engine = OfflineTts(
-        config = OfflineTtsConfig(
-            model = OfflineTtsModelConfig(
-                supertonic = OfflineTtsSupertonicModelConfig(
-                    durationPredictor = File(modelDirectory, "duration_predictor.int8.onnx").absolutePath,
-                    textEncoder = File(modelDirectory, "text_encoder.int8.onnx").absolutePath,
-                    vectorEstimator = File(modelDirectory, "vector_estimator.int8.onnx").absolutePath,
-                    vocoder = File(modelDirectory, "vocoder.int8.onnx").absolutePath,
-                    ttsJson = File(modelDirectory, "tts.json").absolutePath,
-                    unicodeIndexer = File(modelDirectory, "unicode_indexer.bin").absolutePath,
-                    voiceStyle = File(modelDirectory, "voice.bin").absolutePath
-                ),
-                numThreads = 2,
-                debug = false,
-                provider = "cpu"
-            )
-        )
-    )
+    private val engine: OfflineTts
 
     init {
-        if (engine.numSpeakers() < 10) {
+        val supertonic = OfflineTtsSupertonicModelConfig.builder()
+            .setDurationPredictor(File(modelDirectory, "duration_predictor.int8.onnx").absolutePath)
+            .setTextEncoder(File(modelDirectory, "text_encoder.int8.onnx").absolutePath)
+            .setVectorEstimator(File(modelDirectory, "vector_estimator.int8.onnx").absolutePath)
+            .setVocoder(File(modelDirectory, "vocoder.int8.onnx").absolutePath)
+            .setTtsJson(File(modelDirectory, "tts.json").absolutePath)
+            .setUnicodeIndexer(File(modelDirectory, "unicode_indexer.bin").absolutePath)
+            .setVoiceStyle(File(modelDirectory, "voice.bin").absolutePath)
+            .build()
+
+        val model = OfflineTtsModelConfig.builder()
+            .setSupertonic(supertonic)
+            .setNumThreads(2)
+            .setDebug(false)
+            .setProvider("cpu")
+            .build()
+        val config = OfflineTtsConfig.builder()
+            .setModel(model)
+            .build()
+        engine = OfflineTts(config)
+
+        if (engine.numSpeakers < 10) {
             engine.release()
             error("El modelo no contiene las diez voces esperadas.")
         }
     }
 
     suspend fun synthesize(text: String, output: File, voiceId: Int) = withContext(Dispatchers.Default) {
-        require(voiceId in 0..9) { "Identificador de voz no válido." }
+        require(voiceId in 0 until engine.numSpeakers) { "Identificador de voz no válido." }
         val cleanText = text.trim().take(12_000)
         require(cleanText.isNotBlank()) { "No hay texto para sintetizar." }
+        val generationConfig = GenerationConfig().apply {
+            sid = voiceId
+            numSteps = 8
+            speed = 1.0f
+            extra = mapOf("lang" to "es")
+        }
         val audio = synchronized(engine) {
-            engine.generateWithConfig(
-                text = cleanText,
-                config = GenerationConfig(
-                    sid = voiceId,
-                    numSteps = 8,
-                    speed = 1.0f,
-                    extra = mapOf("lang" to "es")
-                )
-            )
+            engine.generateWithConfig(cleanText, generationConfig)
         }
         require(audio.sampleRate in 8_000..96_000 && audio.samples.isNotEmpty()) {
             "El motor neuronal no generó audio válido."
