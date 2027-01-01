@@ -51,17 +51,24 @@ internal object BackgroundMusicMixer {
     /** A single 64 KiB window bounds WAV source memory while allowing random sample access. */
     private class FilePcmData(file: File, private val offset: Long) : PcmData {
         private val channel = FileChannel.open(file.toPath(), StandardOpenOption.READ)
-        private val cache = ByteArray(64 * 1024)
+        private val cache = ByteArray(64 * 1024 + 1)
+        private val cacheWindowBytes = 64 * 1024
         private var cacheStart = -1L
         private var cacheLength = 0
 
         override fun sample(index: Int): Int {
             val position = offset + index.toLong() * 2L
             if (position < cacheStart || position + 1 >= cacheStart + cacheLength) {
-                cacheStart = (position / cache.size) * cache.size
+                cacheStart = (position / cacheWindowBytes) * cacheWindowBytes
                 val buffer = ByteBuffer.wrap(cache)
                 buffer.clear()
-                cacheLength = channel.read(buffer, cacheStart).coerceAtLeast(0)
+                var cursor = cacheStart
+                while (buffer.hasRemaining()) {
+                    val count = channel.read(buffer, cursor)
+                    if (count <= 0) break
+                    cursor += count
+                }
+                cacheLength = buffer.position()
                 check(position + 1 < cacheStart + cacheLength) { "No se pudo leer una muestra WAV completa." }
             }
             val local = (position - cacheStart).toInt()
