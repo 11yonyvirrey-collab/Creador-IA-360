@@ -98,7 +98,7 @@ internal fun VideoExportScreen(context: Context) {
                                 val spokenNarration = CharacterDialogueAudio.narrationText(script).ifBlank { script }
                                 NarrationAudio.createNarration(context, spokenNarration, wav)
                                 if (dialogueLines.isNotEmpty()) {
-                                    CharacterDialogueAudio.createDialogueTrack(context, script, dialogue)
+                                    CharacterDialogueAudio.createDialogueTrack(context, script, dialogue, seconds)
                                 }
                             }
                             val selectedMusic = musicUri
