@@ -65,23 +65,39 @@ export function createVideoJobService({ store, provider, now = () => Date.now(),
       if (existing) return existing;
 
       const id = idFactory();
-      const submitted = await provider.submit({ ...input, idempotencyKey });
-      if (!submitted || typeof submitted.providerJobId !== "string" || !submitted.providerJobId) {
-        throw Object.assign(new Error("El proveedor devolvió una referencia de tarea no válida."), { status: 502 });
-      }
       const timestamp = now();
-      const record = {
+      const reservation = {
         id,
         ...input,
-        status: "queued",
+        status: "submitting",
         provider: provider.name || "custom",
-        providerJobId: submitted.providerJobId,
+        providerJobId: null,
         createdAt: timestamp,
         updatedAt: timestamp,
         resultUrl: null,
         error: null
       };
-      return store.put(record, idempotencyKey);
+      const reserved = await store.put(reservation, idempotencyKey);
+      if (reserved.id !== id) return reserved;
+
+      try {
+        const submitted = await provider.submit({ ...input, idempotencyKey });
+        if (!submitted || typeof submitted.providerJobId !== "string" || !submitted.providerJobId) {
+          throw Object.assign(new Error("El proveedor devolvió una referencia de tarea no válida."), { status: 502 });
+        }
+        return store.update(id, {
+          status: "queued",
+          providerJobId: submitted.providerJobId,
+          updatedAt: now()
+        });
+      } catch (error) {
+        await store.update(id, {
+          status: "failed",
+          error: "No se pudo enviar la tarea al proveedor.",
+          updatedAt: now()
+        });
+        throw error;
+      }
     },
 
     async get(id) {
