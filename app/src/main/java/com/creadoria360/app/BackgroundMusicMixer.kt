@@ -337,8 +337,7 @@ internal object BackgroundMusicMixer {
             }
             // Reuse the accumulator's owned buffer; do not duplicate up to 150 MB
             // with ByteArrayOutputStream.toByteArray() after decoding has completed.
-            val pcm = decoded.asPcm(sampleRate, channels)
-            return pcm.copy(data = ByteArrayPcmData(decoded.buf, 0))
+            return decoded.asPcm(sampleRate, channels)
         } catch (error: Exception) {
             throw IllegalArgumentException(
                 error.message?.takeIf { it.isNotBlank() }
