@@ -63,6 +63,22 @@ class BackgroundMusicMixerTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
+    fun rejectsWavWithRiffSizeLargerThanFile() {
+        val music = wav("truncated-riff.wav", 8_000, 1, shortArrayOf(1_000, -1_000))
+        val bytes = music.readBytes()
+        ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).putInt(4, bytes.size + 128)
+        music.writeBytes(bytes)
+
+        BackgroundMusicMixer.mixToWav(
+            null,
+            music,
+            File(temporaryFolder.root, "truncated-riff-output.wav"),
+            0.5f,
+            1
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
     fun rejectsWavWithInvalidPcmByteRate() {
         val music = wav("bad-byte-rate.wav", 8_000, 1, shortArrayOf(1_000, -1_000))
         val bytes = music.readBytes()
