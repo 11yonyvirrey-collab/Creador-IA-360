@@ -8,7 +8,15 @@ internal object CineProductionContext {
     fun read(context: Context, projectName: String): String {
         val prefs = context.getSharedPreferences("creador_ia_360_project", Context.MODE_PRIVATE)
         val cineTitle = prefs.getString("cine_title", "")?.trim().orEmpty()
-        val title = cineTitle.ifBlank { projectName.trim() }
+        val requestedTitle = projectName.trim()
+        if (cineTitle.isNotBlank() && requestedTitle.isNotBlank() &&
+            !cineTitle.equals(requestedTitle, ignoreCase = true)) {
+            return "CONTEXTO DE PRODUCCIÓN NO VINCULADO: el proyecto de Crear («$requestedTitle») no coincide con Cine IA («$cineTitle»). No mezcles biblias de producciones distintas. Usa el mismo nombre en ambas secciones para vincularlas."
+        }
+        val title = cineTitle.ifBlank { requestedTitle }
+        val format = prefs.getString("cine_format", "")?.trim().orEmpty()
+        val genre = prefs.getString("cine_genre", "")?.trim().orEmpty()
+        val episodes = prefs.getString("cine_episodes", "")?.trim().orEmpty()
         val premise = prefs.getString("cine_premise", "")?.trim().orEmpty()
         val characters = prefs.getString("cine_characters", "")?.trim().orEmpty()
         val bible = prefs.getString("cine_master_bible_v1", "")?.trim().orEmpty()
@@ -35,6 +43,9 @@ internal object CineProductionContext {
         }.getOrDefault(emptyList())
         val sections = listOf(
             "PRODUCCIÓN" to title,
+            "FORMATO" to format,
+            "GÉNERO" to genre,
+            "EXTENSIÓN" to episodes,
             "PREMISA" to premise,
             "PERSONAJES" to characters,
             "BIBLIA MAESTRA / CANON" to bible,
