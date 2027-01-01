@@ -81,8 +81,9 @@ class CharacterDialogueParserTest {
         """.trimIndent()
 
         val narration = CharacterDialogueAudio.narrationText(script)
-        org.junit.Assert.assertTrue(narration.contains("ACCIÓN: El grupo entra al lugar."))
-        org.junit.Assert.assertTrue(narration.contains("ACCIÓN: Todos salen."))
+        org.junit.Assert.assertTrue(narration.contains("El grupo entra al lugar."))
+        org.junit.Assert.assertTrue(narration.contains("Todos salen."))
+        org.junit.Assert.assertFalse(narration.contains("ACCIÓN:"))
         org.junit.Assert.assertFalse(narration.contains("MARIO:"))
         org.junit.Assert.assertFalse(narration.contains("LUCÍA:"))
     }
