@@ -25,7 +25,7 @@ import kotlin.coroutines.resumeWithException
 internal object NarrationAudio {
     private data class PcmWav(val bytes: ByteArray, val sampleRate: Int, val channels: Int)
 
-    suspend fun createNarration(context: Context, text: String, wavFile: File) {
+     suspend fun createNarration(context: Context, text: String, wavFile: File, pitch: Float = 1.0f) {
         val cleanText = text.trim().take(12_000)
         require(cleanText.isNotBlank()) { "No hay texto para narrar." }
         withContext(Dispatchers.Main.immediate) {
@@ -54,6 +54,7 @@ internal object NarrationAudio {
                         return@TextToSpeech
                     }
                     tts.setSpeechRate(1.0f)
+                    tts.setPitch(pitch.coerceIn(0.5f, 2.0f))
                     tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String) = Unit
                         override fun onDone(utteranceId: String) = finish()
