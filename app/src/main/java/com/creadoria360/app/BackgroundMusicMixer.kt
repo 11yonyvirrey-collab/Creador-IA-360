@@ -15,6 +15,18 @@ import kotlin.math.floor
  * Music is looped to the requested video duration and attenuated independently.
  */
 internal object BackgroundMusicMixer {
+    /**
+     * Owns the decoder's final PCM buffer and exposes only its populated region.
+     * ByteArrayOutputStream.toByteArray() would allocate and copy the entire track.
+     */
+    private class PcmAccumulator : ByteArrayOutputStream() {
+        fun asPcm(sampleRate: Int, channels: Int): Pcm {
+            val frameBytes = channels * 2
+            val usableSize = count - count % frameBytes
+            return Pcm(buf, sampleRate, channels, 0, usableSize)
+        }
+    }
+
     private data class Pcm(
         val bytes: ByteArray,
         val sampleRate: Int,
@@ -173,7 +185,7 @@ internal object BackgroundMusicMixer {
             decoder.configure(inputFormat, null, null, 0)
             decoder.start()
 
-            val decoded = ByteArrayOutputStream()
+            val decoded = PcmAccumulator()
             val info = MediaCodec.BufferInfo()
             var inputDone = false
             var outputDone = false
@@ -243,12 +255,9 @@ internal object BackgroundMusicMixer {
             require(sampleRate in 8_000..96_000 && channels in 1..2 && decoded.size() >= channels * 2) {
                 "No se pudo decodificar una pista de audio mono o estéreo compatible."
             }
-            val frameBytes = channels * 2
-            // toByteArray() already creates the final owned PCM buffer. Keep it directly
-            // and limit the readable region to complete frames instead of copying again.
-            val bytes = decoded.toByteArray()
-            val usableSize = bytes.size - bytes.size % frameBytes
-            return Pcm(bytes, sampleRate, channels, 0, usableSize)
+            // Reuse the accumulator's owned buffer; do not duplicate up to 150 MB
+            // with ByteArrayOutputStream.toByteArray() after decoding has completed.
+            return decoded.asPcm(sampleRate, channels)
         } catch (error: Exception) {
             throw IllegalArgumentException(
                 error.message?.takeIf { it.isNotBlank() }
