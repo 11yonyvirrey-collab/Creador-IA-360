@@ -1012,6 +1012,9 @@ private fun CineStudioScreen() {
                             }.take(18_000).ifBlank { "Todavía no hay materiales guardados en la biblioteca." }
                         } else ""
                         val directorContext = if (aiTask == AiTask.DIRECTOR_REVIEW) "MATERIALES EXISTENTES PARA AUDITAR:\n$materialContext" else ""
+                        val visualProductionContext = if (aiTask == AiTask.IMAGE_PROMPTS || aiTask == AiTask.VIDEO_PROMPTS || aiTask == AiTask.STORYBOARD) {
+                            "REFERENCIAS VISUALES GUARDADAS (solo del proyecto vinculado):\n" + CineProductionContext.read(context, title)
+                        } else ""
                         val requestText = """
                             PRODUCCIÓN: $title
                             FORMATO: $format
@@ -1037,6 +1040,7 @@ private fun CineStudioScreen() {
                             ESTIMACIÓN DE COSTOS POR ESCENA EXISTENTE: $sceneBudgetEstimate
                             INSTRUCCIÓN: respeta el canon y el registro; si detectas contradicciones, enuméralas y propone cómo resolverlas sin modificar datos silenciosamente.
                             $directorContext
+                            $visualProductionContext
                             Desarrolla esta solicitud como parte de una producción audiovisual coherente. No sobrescribas ni contradigas decisiones previas sin señalarlo.
                         """.trimIndent()
                         val output = AiOrchestrator.execute(
