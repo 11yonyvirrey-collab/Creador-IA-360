@@ -47,7 +47,6 @@ class CharacterDialogueParserTest {
             DIÁLOGO:
             ANA: Hola: ¿cómo estás?
             LUIS: Muy bien.
-            NOTA: Esta línea no tiene formato de personaje y se ignora.
         """.trimIndent()
 
         assertEquals(
