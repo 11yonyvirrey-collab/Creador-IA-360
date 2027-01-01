@@ -19,7 +19,7 @@ test("Worker health matches Android provider contract when Gemini is configured"
   assert.equal(response.status, 200);
   assert.equal(body.ok, true);
   assert.equal(body.configured, true);
-  assert.deepEqual(body.providers, { gemini: true, openai: false });
+  assert.deepEqual(body.providers, { gemini: true, openai: false, video: false });
 });
 
 test("Worker health reports providers unavailable when secrets are missing", async () => {
@@ -28,7 +28,7 @@ test("Worker health reports providers unavailable when secrets are missing", asy
   assert.equal(response.status, 200);
   assert.equal(body.ok, true);
   assert.equal(body.configured, false);
-  assert.deepEqual(body.providers, { gemini: false, openai: false });
+  assert.deepEqual(body.providers, { gemini: false, openai: false, video: false });
 });
 
 test("Worker health does not report configured when access token is missing", async () => {
@@ -36,7 +36,7 @@ test("Worker health does not report configured when access token is missing", as
 
   assert.equal(response.status, 200);
   assert.equal(body.configured, false);
-  assert.deepEqual(body.providers, { gemini: true, openai: false });
+  assert.deepEqual(body.providers, { gemini: true, openai: false, video: false });
 });
 
 test("Worker rejects unauthorized generation without contacting Gemini", async () => {
