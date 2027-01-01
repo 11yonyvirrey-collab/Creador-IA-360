@@ -23,5 +23,5 @@ GitHub Actions puede volver a usar secretos que ya estén configurados, pero no 
 ## Claves de proveedores de IA
 Las claves Gemini/OpenAI deben permanecer en el backend como secretos del proveedor. No incluirlas en el APK, en preferencias compartidas ni en este repositorio.
 
-## Estado
-Esta carpeta documenta el procedimiento seguro. Todavía no contiene una firma privada y no habilita por sí sola la firma automática: falta verificar cuál es el keystore original de Creador IA 360 y conectar los secretos al workflow de Android.
+## Estado de verificación
+La aplicación instalada de referencia (`com.creadoria360.app`, versión 1.8.1, versionCode 9) reporta el certificado SHA-256 `C9:AC:4E:9D:AE:F4:3C:AE:3D:5E:C2:E5:BC:28:41:BC:A2:1D:F0:3A:B6:38:CC:0E:6E:73:E0:40:DE:A0:82:31`. El workflow compara la llave de Release contra esta huella y bloquea la compilación firmada si no coincide. Las llaves revisadas previamente reportaron `F1:20:...`, que no coincide; aún falta localizar y verificar una copia original que produzca exactamente la huella de la app instalada. No configurar ni reemplazar secretos hasta confirmar esa coincidencia.
