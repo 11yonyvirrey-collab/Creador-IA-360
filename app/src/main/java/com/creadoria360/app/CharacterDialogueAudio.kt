@@ -28,12 +28,15 @@ internal object CharacterDialogueAudio {
         }
     }.trim()
 
-    suspend fun createDialogueTrack(context: Context, script: String, output: File) {
+    suspend fun createDialogueTrack(context: Context, script: String, output: File, durationSeconds: Int) {
+        require(durationSeconds in 1..600) { "La duración del video no es válida." }
         val lines = CharacterDialogueParser.parse(script)
         require(lines.isNotEmpty()) { "El guion no contiene líneas de diálogo reconocibles." }
         val pcm = ByteArrayOutputStream()
+        val sceneCount = StoryboardSceneParser.parse(script).size.coerceAtLeast(1)
         var sampleRate = 0
         var channels = 0
+        var lastSceneIndex = -1
         val silenceMs = 180
         lines.forEachIndexed { index, line ->
             val temp = File(output.parentFile, output.nameWithoutExtension + "-line-$index.wav")
@@ -48,16 +51,40 @@ internal object CharacterDialogueAudio {
                     require(sampleRate == decoded.sampleRate && channels == decoded.channels) {
                         "Android generó formatos de voz distintos entre diálogos."
                     }
-                    val silenceBytes = sampleRate * channels * 2 * silenceMs / 1000
-                    pcm.write(ByteArray(silenceBytes))
+                    if (lastSceneIndex != line.sceneIndex) {
+                        val sceneStartFrame = (sampleRate.toLong() * durationSeconds * (line.sceneIndex - 1) / sceneCount)
+                        val sceneStartBytes = sceneStartFrame * channels * 2L
+                        val gapBytes = (sceneStartBytes - pcm.size()).coerceAtLeast(0L)
+                        if (gapBytes > 0L) {
+                            var remaining = gapBytes
+                            val silence = ByteArray(64 * 1024)
+                            while (remaining > 0L) {
+                                val count = minOf(remaining, silence.size.toLong()).toInt()
+                                pcm.write(silence, 0, count)
+                                remaining -= count
+                            }
+                        } else {
+                            val silenceBytes = sampleRate * channels * 2 * silenceMs / 1000
+                            pcm.write(ByteArray(silenceBytes))
+                        }
+                    } else {
+                        val silenceBytes = sampleRate * channels * 2 * silenceMs / 1000
+                        pcm.write(ByteArray(silenceBytes))
+                    }
                 }
+                lastSceneIndex = line.sceneIndex
                 pcm.write(decoded.bytes)
                 require(pcm.size() <= 100_000_000) { "Los diálogos superan el límite de audio temporal." }
             } finally {
                 temp.delete()
             }
         }
-        writeWav(output, pcm.toByteArray(), sampleRate, channels)
+        val maxBytes = sampleRate.toLong() * durationSeconds * channels * 2L
+        val completePcm = pcm.toByteArray().let { bytes ->
+            val limit = minOf(bytes.size.toLong(), maxBytes).toInt()
+            bytes.copyOf(limit - limit % (channels * 2))
+        }
+        writeWav(output, completePcm, sampleRate, channels)
     }
 
     fun createSilenceTrack(output: File, durationSeconds: Int, sampleRate: Int = 22_050) {
