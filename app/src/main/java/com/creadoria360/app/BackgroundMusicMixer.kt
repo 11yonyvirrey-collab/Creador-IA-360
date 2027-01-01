@@ -230,17 +230,18 @@ internal object BackgroundMusicMixer {
                 val payload = cursor + 8L
                 if (size > riffEnd - payload) break
                 when (chunk) {
-                    "fmt " -> if (size >= 16L && readAt(payload, format)) {
+                    "fmt " -> if (encoding < 0 && size >= 16L && readAt(payload, format)) {
                         encoding = format.short.toInt() and 0xffff
                         channels = format.short.toInt() and 0xffff
                         sampleRate = format.int
                         format.position(14)
                         bits = format.short.toInt() and 0xffff
                     }
-                    "data" -> {
+                    "data" -> if (pcmOffset < 0L) {
+                        // Some valid WAV writers place data before fmt; keep scanning
+                        // the RIFF chunks so the format can still be discovered.
                         pcmOffset = payload
                         pcmSize = size
-                        break
                     }
                 }
                 cursor = payload + size + (size and 1L)
