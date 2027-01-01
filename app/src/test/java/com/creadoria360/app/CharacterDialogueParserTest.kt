@@ -65,4 +65,26 @@ class CharacterDialogueParserTest {
             CharacterDialogueParser.parse("ESCENA 1 — INICIO\nDos amigos se encuentran.")
         )
     }
+    @Test
+    fun narrationTextKeepsSceneActionsAndRemovesCharacterLines() {
+        val script = """
+            TÍTULO: Prueba
+            ESCENA 1 — INICIO
+            ACCIÓN: El grupo entra al lugar.
+            DIÁLOGO:
+            MARIO: ¡Vamos!
+            LUCÍA: Te sigo.
+            ESCENA 2 — FINAL
+            ACCIÓN: Todos salen.
+            DIÁLOGOS:
+            MARIO: Lo logramos.
+        """.trimIndent()
+
+        val narration = CharacterDialogueAudio.narrationText(script)
+        org.junit.Assert.assertTrue(narration.contains("ACCIÓN: El grupo entra al lugar."))
+        org.junit.Assert.assertTrue(narration.contains("ACCIÓN: Todos salen."))
+        org.junit.Assert.assertFalse(narration.contains("MARIO:"))
+        org.junit.Assert.assertFalse(narration.contains("LUCÍA:"))
+    }
+
 }
