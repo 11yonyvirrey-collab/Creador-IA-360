@@ -108,7 +108,7 @@ internal fun VideoExportScreen(context: Context) {
                                     )
                                     mixed
                                 } else wav
-                                NarrationAudio.muxVideoWithNarration(temp, audioToMux, narrated)
+                                NarrationAudio.muxVideoWithNarration(temp, audioToMux, narrated, seconds)
                                 narrated
                             } else temp
                             context.contentResolver.openOutputStream(uri)?.use { output ->
