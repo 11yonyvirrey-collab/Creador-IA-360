@@ -1,4 +1,4 @@
-import { VideoJobStore } from "./video-jobs.js";
+import { VideoJobStore, createDurableObjectJobStore, createVideoJobService } from "./video-jobs.js";
 
 export { VideoJobStore };
 
@@ -11,6 +11,84 @@ function reply(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
 }
 
+function authorized(request, env) {
+  return Boolean(env.APP_ACCESS_TOKEN) &&
+    request.headers.get("authorization") === `Bearer ${env.APP_ACCESS_TOKEN}`;
+}
+
+async function readJson(request) {
+  const type = request.headers.get("content-type") || "";
+  if (!type.toLowerCase().includes("application/json")) {
+    return { error: reply({ error: "El contenido debe enviarse como JSON." }, 415) };
+  }
+  const declaredLength = Number(request.headers.get("content-length") || 0);
+  if (declaredLength > MAX_BODY_BYTES) {
+    return { error: reply({ error: "La solicitud supera el tamaño permitido." }, 413) };
+  }
+  try {
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) {
+      return { error: reply({ error: "La solicitud supera el tamaño permitido." }, 413) };
+    }
+    return { value: JSON.parse(raw) };
+  } catch {
+    return { error: reply({ error: "JSON inválido." }, 400) };
+  }
+}
+
+/**
+ * Video-job HTTP routes. Provider submission intentionally remains disabled
+ * until a real provider is selected and configured; no paid API is called.
+ */
+export async function handleVideoJobRequest(request, env, dependencies = {}) {
+  const url = new URL(request.url);
+  if (!url.pathname.startsWith("/api/video/jobs")) return null;
+  if (!env.APP_ACCESS_TOKEN) return reply({ error: "El backend no tiene configurado el token de acceso." }, 503);
+  if (!authorized(request, env)) return reply({ error: "No autorizado." }, 401);
+  if (!env.VIDEO_JOBS && !dependencies.store) {
+    return reply({ error: "El almacenamiento de tareas no está configurado." }, 503);
+  }
+
+  const store = dependencies.store || createDurableObjectJobStore(env.VIDEO_JOBS);
+  const provider = dependencies.provider || {
+    name: "unconfigured",
+    async submit() {
+      throw Object.assign(new Error("El proveedor de generación de vídeo aún no está configurado."), { status: 503 });
+    }
+  };
+  const service = createVideoJobService({ store, provider });
+  const collectionPath = "/api/video/jobs";
+
+  try {
+    if (url.pathname === collectionPath && request.method === "POST") {
+      if (!dependencies.provider) {
+        return reply({ error: "La generación visual aún no está habilitada: falta configurar un proveedor." }, 503);
+      }
+      const parsed = await readJson(request);
+      if (parsed.error) return parsed.error;
+      const key = request.headers.get("idempotency-key") || "";
+      const job = await service.create(parsed.value, key);
+      return reply({ job }, 202);
+    }
+
+    const cancelMatch = url.pathname.match(/^\/api\/video\/jobs\/([^/]+)\/cancel$/);
+    if (cancelMatch && request.method === "POST") {
+      const job = await service.cancel(decodeURIComponent(cancelMatch[1]));
+      return reply({ job });
+    }
+
+    const jobMatch = url.pathname.match(/^\/api\/video\/jobs\/([^/]+)$/);
+    if (jobMatch && request.method === "GET") {
+      const job = await service.get(decodeURIComponent(jobMatch[1]));
+      return reply({ job });
+    }
+    return reply({ error: "Ruta o método no permitido." }, 404);
+  } catch (error) {
+    const status = Number.isInteger(error?.status) ? error.status : 500;
+    return reply({ error: status >= 500 ? "No se pudo procesar la tarea de vídeo." : error.message }, status);
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -18,9 +96,12 @@ export default {
       return new Response(null, { status: 204, headers: {
         "access-control-allow-origin": "*",
         "access-control-allow-methods": "GET, POST, OPTIONS",
-        "access-control-allow-headers": "content-type, authorization",
+        "access-control-allow-headers": "content-type, authorization, idempotency-key",
         "access-control-max-age": "86400"
       }});
+    }
+    if (url.pathname.startsWith("/api/video/jobs")) {
+      return await handleVideoJobRequest(request, env);
     }
     if (url.pathname === "/health" && request.method === "GET") {
       const geminiConfigured = Boolean(env.GEMINI_API_KEY);
@@ -31,7 +112,8 @@ export default {
         configured: Boolean(env.APP_ACCESS_TOKEN && geminiConfigured),
         providers: {
           gemini: geminiConfigured,
-          openai: openaiConfigured
+          openai: openaiConfigured,
+          video: false
         }
       });
     }
@@ -41,29 +123,12 @@ export default {
     if (!env.GEMINI_API_KEY || !env.APP_ACCESS_TOKEN) {
       return reply({ error: "El backend no tiene configurados sus secretos." }, 503);
     }
-    const auth = request.headers.get("authorization") || "";
-    if (auth !== `Bearer ${env.APP_ACCESS_TOKEN}`) {
+    if (!authorized(request, env)) {
       return reply({ error: "No autorizado." }, 401);
     }
-    const contentType = request.headers.get("content-type") || "";
-    if (!contentType.toLowerCase().includes("application/json")) {
-      return reply({ error: "El contenido debe enviarse como JSON." }, 415);
-    }
-    const declaredLength = Number(request.headers.get("content-length") || 0);
-    if (declaredLength > MAX_BODY_BYTES) {
-      return reply({ error: "La solicitud supera el tamaño permitido." }, 413);
-    }
-    let payload;
-    try {
-      const rawBody = await request.text();
-      if (new TextEncoder().encode(rawBody).byteLength > MAX_BODY_BYTES) {
-        return reply({ error: "La solicitud supera el tamaño permitido." }, 413);
-      }
-      payload = JSON.parse(rawBody);
-    } catch {
-      return reply({ error: "JSON inválido." }, 400);
-    }
-    const prompt = typeof payload.prompt === "string" ? payload.prompt.trim() : "";
+    const parsed = await readJson(request);
+    if (parsed.error) return parsed.error;
+    const prompt = typeof parsed.value.prompt === "string" ? parsed.value.prompt.trim() : "";
     if (!prompt) return reply({ error: "La solicitud está vacía." }, 400);
     if (prompt.length > MAX_PROMPT_CHARS) {
       return reply({ error: "La solicitud supera el límite permitido." }, 413);
@@ -96,7 +161,7 @@ export default {
       return reply({ error: String(message).slice(0, 500) }, upstream.status === 429 ? 429 : 502);
     }
     const text = (data?.candidates?.[0]?.content?.parts || [])
-      .map(part => typeof part.text === "string" ? part.text : "").join("\n").trim();
+      .map(part => typeof part.text === "string" ? part.text : "").join("\\n").trim();
     if (!text) return reply({ error: "Gemini no devolvió texto. Revisa límites o seguridad del modelo." }, 502);
     return reply({ text, model: data.modelVersion || model });
   }
