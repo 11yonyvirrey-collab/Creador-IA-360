@@ -5,6 +5,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.os.Build
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import kotlinx.coroutines.Dispatchers
@@ -221,8 +222,17 @@ internal object NarrationAudio {
             val outAudioTrack = muxer.addTrack(audio.getTrackFormat(audioTrack))
             muxer.start()
             started = true
-            val videoBuffer = ByteBuffer.allocate(1 shl 20)
-            val audioBuffer = ByteBuffer.allocate(1 shl 20)
+            // KEY_MAX_INPUT_SIZE is a useful baseline on API 26–27. On API 28+
+            // MediaExtractor exposes the exact pending sample size, so grow buffers
+            // before reading instead of silently truncating large encoded samples.
+            fun initialSampleBuffer(format: MediaFormat): ByteBuffer {
+                val hintedSize = if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                    format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceAtLeast(0)
+                } else 0
+                return ByteBuffer.allocate(maxOf(1 shl 20, hintedSize))
+            }
+            var videoBuffer = initialSampleBuffer(videoFormat)
+            var audioBuffer = initialSampleBuffer(audio.getTrackFormat(audioTrack))
             val videoInfo = MediaCodec.BufferInfo()
             val audioInfo = MediaCodec.BufferInfo()
             var videoDone = false
@@ -237,7 +247,18 @@ internal object NarrationAudio {
                     if (useVideo) videoDone = true else audioDone = true
                     continue
                 }
-                val buffer = if (useVideo) videoBuffer else audioBuffer
+                var buffer = if (useVideo) videoBuffer else audioBuffer
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val sampleSize = extractor.sampleSize
+                    if (sampleSize > buffer.capacity().toLong()) {
+                        require(sampleSize in 1..Int.MAX_VALUE.toLong()) {
+                            "La muestra de audio o video supera el tamaño compatible."
+                        }
+                        buffer = ByteBuffer.allocate(sampleSize.toInt())
+                        if (useVideo) videoBuffer = buffer else audioBuffer = buffer
+                    }
+                }
+                buffer.clear()
                 val size = extractor.readSampleData(buffer, 0)
                 if (size < 0) {
                     if (useVideo) videoDone = true else audioDone = true
