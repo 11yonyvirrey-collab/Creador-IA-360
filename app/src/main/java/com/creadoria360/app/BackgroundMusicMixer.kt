@@ -216,6 +216,7 @@ internal object BackgroundMusicMixer {
             var encoding = -1
             var channels = 0
             var sampleRate = 0
+            var blockAlign = 0
             var bits = 0
             var pcmOffset = -1L
             var pcmSize = 0L
@@ -234,7 +235,8 @@ internal object BackgroundMusicMixer {
                         encoding = format.short.toInt() and 0xffff
                         channels = format.short.toInt() and 0xffff
                         sampleRate = format.int
-                        format.position(14)
+                        format.position(12)
+                        blockAlign = format.short.toInt() and 0xffff
                         bits = format.short.toInt() and 0xffff
                     }
                     "data" -> if (pcmOffset < 0L) {
@@ -247,7 +249,8 @@ internal object BackgroundMusicMixer {
                 cursor = payload + size + (size and 1L)
             }
             if (encoding != 1 || bits != 16 || channels !in 1..2 ||
-                sampleRate !in 8_000..96_000 || pcmOffset < 0L || pcmSize < channels * 2L) return null
+                sampleRate !in 8_000..96_000 || blockAlign != channels * 2 ||
+                pcmOffset < 0L || pcmSize < channels * 2L) return null
             val frameBytes = channels * 2
             val usableSize = (pcmSize - pcmSize % frameBytes).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             if (usableSize < frameBytes) return null
