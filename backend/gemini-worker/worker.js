@@ -1,3 +1,7 @@
+import { VideoJobStore } from "./video-jobs.js";
+
+export { VideoJobStore };
+
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const MAX_BODY_BYTES = 32_000;
 const MAX_PROMPT_CHARS = 12_000;
