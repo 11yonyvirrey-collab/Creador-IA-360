@@ -82,9 +82,22 @@ jobs:
           trap 'rm -f "$KEYSTORE_PATH" "$KEYTOOL_OUTPUT" "$KEYTOOL_ERROR"' EXIT
           printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           test -s "$KEYSTORE_PATH"
-          if ! keytool -list -v -keystore "$KEYSTORE_PATH" -storepass "$RELEASE_KEYSTORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" > "$KEYTOOL_OUTPUT" 2> "$KEYTOOL_ERROR"; then
-            echo "Release APK blocked: keytool could not open the configured keystore with the configured password and alias."
-            sed -E 's/(password|passphrase)[^:]*:.*/\1: [REDACTED]/I' "$KEYTOOL_ERROR"
+          set +e
+          keytool -list -v -keystore "$KEYSTORE_PATH" -storepass "$RELEASE_KEYSTORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" > "$KEYTOOL_OUTPUT" 2> "$KEYTOOL_ERROR"
+          KEYTOOL_STATUS=$?
+          set -e
+          if [ "$KEYTOOL_STATUS" -ne 0 ]; then
+            echo "Release APK blocked: keytool validation failed (exit $KEYTOOL_STATUS)."
+            if grep -Eqi 'password was incorrect|keystore was tampered' "$KEYTOOL_OUTPUT" "$KEYTOOL_ERROR"; then
+              echo "Diagnosis: keystore password rejected or keystore integrity check failed."
+            elif grep -Eqi 'alias .* does not exist|does not contain alias' "$KEYTOOL_OUTPUT" "$KEYTOOL_ERROR"; then
+              echo "Diagnosis: configured alias was not found in the decoded keystore."
+            elif grep -Eqi 'invalid keystore format|unrecognized keystore format|not a valid keystore' "$KEYTOOL_OUTPUT" "$KEYTOOL_ERROR"; then
+              echo "Diagnosis: decoded file is not a readable keystore in the detected format."
+            else
+              echo "Diagnosis: keytool returned an unclassified validation error; safe diagnostic follows."
+              cat "$KEYTOOL_OUTPUT" "$KEYTOOL_ERROR" | sed -E 's/(password|passphrase)([^:]*:).*/\1\2 [REDACTED]/I' | head -n 12
+            fi
             exit 1
           fi
           ACTUAL_CERT_SHA256="$(awk -F': ' '/SHA256:/{print $2; exit}' "$KEYTOOL_OUTPUT" | tr -d ':' | tr '[:lower:]' '[:upper:]')"
