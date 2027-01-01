@@ -5,9 +5,12 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import java.io.ByteArrayOutputStream
+import java.io.Closeable
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 import kotlin.math.floor
 
 /**
@@ -23,18 +26,64 @@ internal object BackgroundMusicMixer {
         fun asPcm(sampleRate: Int, channels: Int): Pcm {
             val frameBytes = channels * 2
             val usableSize = count - count % frameBytes
-            return Pcm(buf, sampleRate, channels, 0, usableSize)
+            return Pcm(ByteArrayPcmData(buf, 0), sampleRate, channels, usableSize)
+        }
+    }
+
+    private interface PcmData : Closeable {
+        fun sample(index: Int): Int
+        override fun close() = Unit
+    }
+
+    private class ByteArrayPcmData(
+        private val bytes: ByteArray,
+        private val offset: Int
+    ) : PcmData {
+        override fun sample(index: Int): Int {
+            val position = offset + index * 2
+            val low = bytes[position].toInt() and 0xff
+            val high = bytes[position + 1].toInt()
+            val value = low or (high shl 8)
+            return if (value >= 32768) value - 65536 else value
+        }
+    }
+
+    /** A single 64 KiB window bounds WAV source memory while allowing random sample access. */
+    private class FilePcmData(file: File, private val offset: Long) : PcmData {
+        private val channel = FileChannel.open(file.toPath(), StandardOpenOption.READ)
+        private val cache = ByteArray(64 * 1024)
+        private var cacheStart = -1L
+        private var cacheLength = 0
+
+        override fun sample(index: Int): Int {
+            val position = offset + index.toLong() * 2L
+            if (position < cacheStart || position + 1 >= cacheStart + cacheLength) {
+                cacheStart = (position / cache.size) * cache.size
+                val buffer = ByteBuffer.wrap(cache)
+                buffer.clear()
+                cacheLength = channel.read(buffer, cacheStart).coerceAtLeast(0)
+                check(position + 1 < cacheStart + cacheLength) { "No se pudo leer una muestra WAV completa." }
+            }
+            val local = (position - cacheStart).toInt()
+            val low = cache[local].toInt() and 0xff
+            val high = cache[local + 1].toInt()
+            val value = low or (high shl 8)
+            return if (value >= 32768) value - 65536 else value
+        }
+
+        override fun close() {
+            channel.close()
         }
     }
 
     private data class Pcm(
-        val bytes: ByteArray,
+        val data: PcmData,
         val sampleRate: Int,
         val channels: Int,
-        val offset: Int = 0,
-        val byteCount: Int = bytes.size
-    ) {
+        val byteCount: Int
+    ) : Closeable {
         val frames: Int get() = byteCount / (channels * 2)
+        override fun close() = data.close()
     }
 
     fun mixToWav(
@@ -47,34 +96,40 @@ internal object BackgroundMusicMixer {
         require(durationSeconds in 1..600) { "La duración del audio no es válida." }
         require(musicVolume in 0f..1f) { "El volumen de música debe estar entre 0 y 100%." }
         val music = readPcm(musicWav)
-        require(music.frames > 0) { "La pista de música no contiene audio." }
-        val narration = narrationWav?.let(::readPcm)
-        val sampleRate = narration?.sampleRate ?: music.sampleRate
-        val channels = narration?.channels ?: music.channels
-        val frameCount = Math.multiplyExact(sampleRate, durationSeconds)
-        val dataSize = Math.multiplyExact(Math.multiplyExact(frameCount, channels), 2)
-        writeWavStreaming(outputWav, sampleRate, channels, dataSize) { stream ->
-            // Keep only a small PCM window in memory instead of allocating the full
-            // soundtrack (which can exceed 200 MB for long, high-rate stereo audio).
-            val chunkFrames = 8_192
-            var frame = 0
-            while (frame < frameCount) {
-                val framesInChunk = minOf(chunkFrames, frameCount - frame)
-                val chunk = ByteBuffer.allocate(framesInChunk * channels * 2)
-                    .order(ByteOrder.LITTLE_ENDIAN)
-                repeat(framesInChunk) {
-                    for (channel in 0 until channels) {
-                        val voice = narration?.let { sampleAt(it, frame, sampleRate, channel, false) } ?: 0f
-                        val background = sampleAt(music, frame, sampleRate, channel, true) * musicVolume
-                        val mixed = (voice + background).coerceIn(-1f, 1f)
-                        chunk.putShort((mixed * 32767f).toInt().toShort())
+        var narration: Pcm? = null
+        try {
+            require(music.frames > 0) { "La pista de música no contiene audio." }
+            narration = narrationWav?.let(::readPcm)
+            val sampleRate = narration?.sampleRate ?: music.sampleRate
+            val channels = narration?.channels ?: music.channels
+            val frameCount = Math.multiplyExact(sampleRate, durationSeconds)
+            val dataSize = Math.multiplyExact(Math.multiplyExact(frameCount, channels), 2)
+            writeWavStreaming(outputWav, sampleRate, channels, dataSize) { stream ->
+                // Source PCM is file-backed for WAV inputs; only output chunks and a 64 KiB
+                // read window per WAV source are held in memory.
+                val chunkFrames = 8_192
+                var frame = 0
+                while (frame < frameCount) {
+                    val framesInChunk = minOf(chunkFrames, frameCount - frame)
+                    val chunk = ByteBuffer.allocate(framesInChunk * channels * 2)
+                        .order(ByteOrder.LITTLE_ENDIAN)
+                    repeat(framesInChunk) {
+                        for (channel in 0 until channels) {
+                            val voice = narration?.let { sampleAt(it, frame, sampleRate, channel, false) } ?: 0f
+                            val background = sampleAt(music, frame, sampleRate, channel, true) * musicVolume
+                            val mixed = (voice + background).coerceIn(-1f, 1f)
+                            chunk.putShort((mixed * 32767f).toInt().toShort())
+                        }
+                        frame++
                     }
-                    frame++
+                    stream.write(chunk.array())
                 }
-                stream.write(chunk.array())
             }
+            return outputWav
+        } finally {
+            runCatching { narration?.close() }
+            runCatching { music.close() }
         }
-        return outputWav
     }
 
     private fun sampleAt(
@@ -92,12 +147,8 @@ internal object BackgroundMusicMixer {
         val second = if (loop) (first + 1) % source.frames else minOf(first + 1, source.frames - 1)
         val sourceChannel = if (source.channels == 1) 0 else minOf(targetChannel, source.channels - 1)
         fun value(frame: Int): Float {
-            val byteOffset = source.offset + (frame * source.channels + sourceChannel) * 2
-            val low = source.bytes[byteOffset].toInt() and 0xff
-            val high = source.bytes[byteOffset + 1].toInt()
-            var sample = low or (high shl 8)
-            if (sample >= 32768) sample -= 65536
-            return sample / 32768f
+            val sampleIndex = frame * source.channels + sourceChannel
+            return source.data.sample(sampleIndex) / 32768f
         }
         return value(first) * (1f - fraction) + value(second) * fraction
     }
@@ -132,54 +183,69 @@ internal object BackgroundMusicMixer {
     }
 
     private fun readPcmWav(file: File): Pcm? {
-        // Compressed inputs are decoded by MediaExtractor below. Check the container
-        // signature before reading a WAV payload, otherwise an MP3/M4A could be
-        // needlessly loaded in full into RAM just to be rejected here.
-        val isWave = file.inputStream().use { input ->
-            val signature = ByteArray(12)
-            var read = 0
-            while (read < signature.size) {
-                val count = input.read(signature, read, signature.size - read)
-                if (count < 0) break
-                read += count
-            }
-            read == signature.size &&
-                String(signature, 0, 4, Charsets.US_ASCII) == "RIFF" &&
-                String(signature, 8, 4, Charsets.US_ASCII) == "WAVE"
-        }
-        if (!isWave || file.length() < 45L) return null
-        val data = file.readBytes()
-        val header = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
-        var offset = 12
-        var encoding = -1
-        var channels = 0
-        var sampleRate = 0
-        var bits = 0
-        var pcmOffset = -1
-        var pcmSize = 0
-        while (offset + 8 <= data.size) {
-            val chunk = String(data, offset, 4, Charsets.US_ASCII)
-            val size = header.getInt(offset + 4).toLong() and 0xffffffffL
-            val start = offset + 8
-            if (size > Int.MAX_VALUE || start.toLong() + size > data.size) break
-            when (chunk) {
-                "fmt " -> if (size >= 16) {
-                    encoding = header.getShort(start).toInt() and 0xffff
-                    channels = header.getShort(start + 2).toInt() and 0xffff
-                    sampleRate = header.getInt(start + 4)
-                    bits = header.getShort(start + 14).toInt() and 0xffff
+        FileChannel.open(file.toPath(), StandardOpenOption.READ).use { channel ->
+            val fileSize = channel.size()
+            if (fileSize < 45L) return null
+            fun readAt(position: Long, target: ByteBuffer): Boolean {
+                target.clear()
+                var cursor = position
+                while (target.hasRemaining()) {
+                    val count = channel.read(target, cursor)
+                    if (count <= 0) return false
+                    cursor += count
                 }
-                "data" -> { pcmOffset = start; pcmSize = size.toInt(); break }
+                target.flip()
+                return true
             }
-            offset = start + size.toInt() + (size.toInt() and 1)
+            val header = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN)
+            if (!readAt(0, header)) return null
+            val signature = ByteArray(12).also { header.get(it) }
+            if (String(signature, 0, 4, Charsets.US_ASCII) != "RIFF" ||
+                String(signature, 8, 4, Charsets.US_ASCII) != "WAVE") return null
+
+            val riffEnd = minOf(fileSize, 8L + (ByteBuffer.wrap(signature, 4, 4)
+                .order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xffffffffL))
+            var cursor = 12L
+            var encoding = -1
+            var channels = 0
+            var sampleRate = 0
+            var bits = 0
+            var pcmOffset = -1L
+            var pcmSize = 0L
+            val chunkHeader = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+            val format = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+            while (cursor + 8L <= riffEnd) {
+                if (!readAt(cursor, chunkHeader)) break
+                val idBytes = ByteArray(4)
+                chunkHeader.get(idBytes)
+                val chunk = String(idBytes, Charsets.US_ASCII)
+                val size = chunkHeader.int.toLong() and 0xffffffffL
+                val payload = cursor + 8L
+                if (size > riffEnd - payload) break
+                when (chunk) {
+                    "fmt " -> if (size >= 16L && readAt(payload, format)) {
+                        encoding = format.short.toInt() and 0xffff
+                        channels = format.short.toInt() and 0xffff
+                        sampleRate = format.int
+                        format.position(14)
+                        bits = format.short.toInt() and 0xffff
+                    }
+                    "data" -> {
+                        pcmOffset = payload
+                        pcmSize = size
+                        break
+                    }
+                }
+                cursor = payload + size + (size and 1L)
+            }
+            if (encoding != 1 || bits != 16 || channels !in 1..2 ||
+                sampleRate !in 8_000..96_000 || pcmOffset < 0L || pcmSize < channels * 2L) return null
+            val frameBytes = channels * 2
+            val usableSize = (pcmSize - pcmSize % frameBytes).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            if (usableSize < frameBytes) return null
+            // Keep only a small sliding window in memory; never read the full WAV payload.
+            return Pcm(FilePcmData(file, pcmOffset), sampleRate, channels, usableSize)
         }
-        if (encoding != 1 || bits != 16 || channels !in 1..2 ||
-            sampleRate !in 8_000..96_000 || pcmOffset < 0 || pcmSize < channels * 2) return null
-        val frameBytes = channels * 2
-        val usableSize = pcmSize - pcmSize % frameBytes
-        // Keep the parsed WAV buffer and address its PCM region directly. Copying the
-        // data chunk here would temporarily duplicate up to 150 MB per input track.
-        return Pcm(data, sampleRate, channels, pcmOffset, usableSize)
     }
 
     /** Decode common device-supported formats (MP3, AAC/M4A and compressed WAV) to PCM. */
@@ -271,7 +337,8 @@ internal object BackgroundMusicMixer {
             }
             // Reuse the accumulator's owned buffer; do not duplicate up to 150 MB
             // with ByteArrayOutputStream.toByteArray() after decoding has completed.
-            return decoded.asPcm(sampleRate, channels)
+            val pcm = decoded.asPcm(sampleRate, channels)
+            return pcm.copy(data = ByteArrayPcmData(decoded.buf, 0))
         } catch (error: Exception) {
             throw IllegalArgumentException(
                 error.message?.takeIf { it.isNotBlank() }
