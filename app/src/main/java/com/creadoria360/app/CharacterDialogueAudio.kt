@@ -66,7 +66,7 @@ internal object CharacterDialogueAudio {
                     neuralSession = neuralSession,
                     neuralVoiceId = SupertonicVoiceSession.characterVoiceId(voiceIndex)
                 )
-                val decoded = readWav(temp)
+                var decoded = readWav(temp)
                 if (sampleRate == 0) {
                     sampleRate = decoded.sampleRate
                     channels = decoded.channels
@@ -81,8 +81,8 @@ internal object CharacterDialogueAudio {
                         }
                     }
                 } else {
-                    require(sampleRate == decoded.sampleRate && channels == decoded.channels) {
-                        "Android generó formatos de voz distintos entre diálogos."
+                    if (sampleRate != decoded.sampleRate || channels != decoded.channels) {
+                        decoded = adaptWav(decoded, sampleRate, channels)
                     }
                     if (lastSceneIndex != line.sceneIndex) {
                         val sceneStartFrame = (sampleRate.toLong() * durationSeconds * (line.sceneIndex - 1) / sceneCount)
@@ -150,6 +150,45 @@ internal object CharacterDialogueAudio {
                 remaining -= count
             }
         }
+    }
+
+    private fun adaptWav(source: Wav, targetRate: Int, targetChannels: Int): Wav {
+        require(targetRate >= 8_000 && targetChannels in 1..2)
+        val sourceFrames = source.bytes.size / (source.channels * 2)
+        require(sourceFrames > 0)
+        val targetFrames = (sourceFrames.toDouble() * targetRate / source.sampleRate).toInt().coerceAtLeast(1)
+        val targetBytesLong = targetFrames.toLong() * targetChannels * 2L
+        require(targetBytesLong <= 100_000_000L) { "El diálogo convertido supera el límite de audio." }
+        val input = ByteBuffer.wrap(source.bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val output = ByteBuffer.allocate(targetBytesLong.toInt()).order(ByteOrder.LITTLE_ENDIAN)
+        fun sample(frame: Int, channel: Int): Int {
+            val sourceChannel = when {
+                source.channels == targetChannels -> channel
+                source.channels == 1 -> 0
+                targetChannels == 1 -> -1
+                else -> 0
+            }
+            val offset = frame * source.channels * 2
+            return if (sourceChannel >= 0) {
+                input.getShort(offset + sourceChannel * 2).toInt()
+            } else {
+                val left = input.getShort(offset).toInt()
+                val right = input.getShort(offset + 2).toInt()
+                (left + right) / 2
+            }
+        }
+        for (frame in 0 until targetFrames) {
+            val sourcePosition = frame.toDouble() * source.sampleRate / targetRate
+            val first = sourcePosition.toInt().coerceIn(0, sourceFrames - 1)
+            val second = (first + 1).coerceAtMost(sourceFrames - 1)
+            val fraction = (sourcePosition - first).toFloat().coerceIn(0f, 1f)
+            for (channel in 0 until targetChannels) {
+                val a = sample(first, channel)
+                val b = sample(second, channel)
+                output.putShort((a + (b - a) * fraction).toInt().coerceIn(-32768, 32767).toShort())
+            }
+        }
+        return Wav(output.array(), targetRate, targetChannels)
     }
 
     private data class Wav(val bytes: ByteArray, val sampleRate: Int, val channels: Int)

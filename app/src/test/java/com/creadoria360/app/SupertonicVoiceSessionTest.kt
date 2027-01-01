@@ -8,7 +8,7 @@ class SupertonicVoiceSessionTest {
     fun characterVoicesAlternateMaleAndFemaleWithoutPitchShifting() {
         assertEquals(
             listOf(5, 0, 6, 1, 7, 2, 8, 3, 9, 4, 5, 0),
-            (0..11).map(SupertonicVoiceSession::characterVoiceId)
+            (0..11).map { SupertonicVoiceSession.characterVoiceId(it) }
         )
     }
 }

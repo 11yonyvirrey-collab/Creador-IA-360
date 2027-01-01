@@ -20,7 +20,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * Creates offline Spanish narration with the Android TTS engine and muxes it
+ * Creates offline Spanish narration with Supertonic when available or Android TTS as fallback, then muxes it
  * into the locally rendered MP4. No microphone or network permission is used.
  */
 internal object NarrationAudio {
@@ -84,8 +84,7 @@ internal object NarrationAudio {
                     if (selectedVoice != null) {
                         runCatching { tts.voice = selectedVoice }
                     }
-                    // If Android exposes only one local Spanish voice, retain the
-                    // existing pitch fallback rather than pretending another voice exists.
+                    // If Android exposes only one local Spanish voice, keep a natural pitch; do not fake speaker identities.
                     tts.setPitch(if (localSpanishVoices.size > 1 && selectedVoice != null) 1.0f else pitch.coerceIn(0.5f, 2.0f))
                     tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String) = Unit

@@ -48,6 +48,10 @@ internal object SupertonicModelManager {
     suspend fun download(context: Context, onProgress: (Int) -> Unit = {}): File =
         withContext(Dispatchers.IO) {
             require(URL(DOWNLOAD_URL).protocol == "https") { "La descarga debe usar HTTPS." }
+            if (isInstalled(context)) {
+                onProgress(100)
+                return@withContext modelDirectory(context)
+            }
             val available = StatFs(context.filesDir.absolutePath).availableBytes
             require(available >= MIN_FREE_BYTES) {
                 "Se necesitan al menos 500 MB libres para instalar el modelo."
@@ -70,6 +74,7 @@ internal object SupertonicModelManager {
                 require(connection.responseCode == HttpURLConnection.HTTP_OK) {
                     "El servidor no permitió descargar el modelo (HTTP ${connection.responseCode})."
                 }
+                require(connection.url.protocol == "https") { "El servidor redirigió a una conexión no segura." }
                 val declaredSize = connection.contentLengthLong
                 require(declaredSize <= 0L || declaredSize == ARCHIVE_SIZE) {
                     "El tamaño del modelo no coincide con la versión oficial."
@@ -102,7 +107,7 @@ internal object SupertonicModelManager {
                         digest.update(buffer, 0, count)
                     }
                 }
-                val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
+                val actualHash = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
                 require(actualHash.equals(SHA256, ignoreCase = true)) {
                     "La verificación SHA-256 del modelo falló."
                 }
