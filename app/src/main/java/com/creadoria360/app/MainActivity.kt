@@ -370,7 +370,7 @@ fun VideoCreatorApp() {
                                     idea = prompt,
                                     style = style,
                                     duration = duration,
-                                    voice = voice
+                                     voice = voice,
                                      productionContext = productionContext,
                                 )
                                 status = if (remote != null) {
