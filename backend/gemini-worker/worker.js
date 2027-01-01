@@ -56,7 +56,7 @@ export async function handleVideoJobRequest(request, env, dependencies = {}) {
       throw Object.assign(new Error("El proveedor de generación de vídeo aún no está configurado."), { status: 503 });
     }
   };
-  const service = createVideoJobService({ store, provider });
+  const service = createVideoJobService({ store, provider, now: dependencies.now, idFactory: dependencies.idFactory });
   const collectionPath = "/api/video/jobs";
 
   try {
