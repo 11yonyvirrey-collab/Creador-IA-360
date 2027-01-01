@@ -87,4 +87,44 @@ class CharacterDialogueParserTest {
         org.junit.Assert.assertFalse(narration.contains("LUCÍA:"))
     }
 
+    @Test
+    fun narrationExcludesObservationsAndMetadataAndDoesNotReadDialogueFallback() {
+        val script = """
+            TÍTULO: Una prueba
+            PERSONAJES: Ana, Luis
+            OBSERVACIONES: Leer con emoción y hacer una pausa.
+            ESCENA 1 — INICIO
+            ACCIÓN: Ana entra a la habitación.
+            DIÁLOGO:
+            ANA: Hola, Luis.
+            LUIS: Buenos días.
+            OBSERVACIONES: La cámara se acerca.
+            ESCENA 2 — FINAL
+            DESCRIPCIÓN: Ambos salen sonriendo.
+            DIÁLOGOS:
+            ANA: Hasta pronto.
+        """.trimIndent()
+
+        val narration = CharacterDialogueAudio.narrationText(script)
+        org.junit.Assert.assertTrue(narration.contains("Ana entra a la habitación."))
+        org.junit.Assert.assertTrue(narration.contains("Ambos salen sonriendo."))
+        org.junit.Assert.assertFalse(narration.contains("OBSERVACIONES"))
+        org.junit.Assert.assertFalse(narration.contains("TÍTULO"))
+        org.junit.Assert.assertFalse(narration.contains("ANA:"))
+        org.junit.Assert.assertFalse(narration.contains("Hola, Luis."))
+    }
+
+    @Test
+    fun narrationIsEmptyWhenScriptContainsOnlyDialogueAndMetadata() {
+        val script = """
+            TÍTULO: Solo diálogo
+            OBSERVACIONES: Sin narrador.
+            ESCENA 1 — INICIO
+            DIÁLOGOS:
+            ANA: Hola.
+        """.trimIndent()
+
+        assertEquals("", CharacterDialogueAudio.narrationText(script))
+    }
+
 }
