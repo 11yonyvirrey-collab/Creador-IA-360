@@ -15,8 +15,14 @@ import kotlin.math.floor
  * Music is looped to the requested video duration and attenuated independently.
  */
 internal object BackgroundMusicMixer {
-    private data class Pcm(val bytes: ByteArray, val sampleRate: Int, val channels: Int) {
-        val frames: Int get() = bytes.size / (channels * 2)
+    private data class Pcm(
+        val bytes: ByteArray,
+        val sampleRate: Int,
+        val channels: Int,
+        val offset: Int = 0,
+        val byteCount: Int = bytes.size
+    ) {
+        val frames: Int get() = byteCount / (channels * 2)
     }
 
     fun mixToWav(
@@ -74,9 +80,9 @@ internal object BackgroundMusicMixer {
         val second = if (loop) (first + 1) % source.frames else minOf(first + 1, source.frames - 1)
         val sourceChannel = if (source.channels == 1) 0 else minOf(targetChannel, source.channels - 1)
         fun value(frame: Int): Float {
-            val offset = (frame * source.channels + sourceChannel) * 2
-            val low = source.bytes[offset].toInt() and 0xff
-            val high = source.bytes[offset + 1].toInt()
+            val byteOffset = source.offset + (frame * source.channels + sourceChannel) * 2
+            val low = source.bytes[byteOffset].toInt() and 0xff
+            val high = source.bytes[byteOffset + 1].toInt()
             var sample = low or (high shl 8)
             if (sample >= 32768) sample -= 65536
             return sample / 32768f
@@ -145,7 +151,9 @@ internal object BackgroundMusicMixer {
             sampleRate !in 8_000..96_000 || pcmOffset < 0 || pcmSize < channels * 2) return null
         val frameBytes = channels * 2
         val usableSize = pcmSize - pcmSize % frameBytes
-        return Pcm(data.copyOfRange(pcmOffset, pcmOffset + usableSize), sampleRate, channels)
+        // Keep the parsed WAV buffer and address its PCM region directly. Copying the
+        // data chunk here would temporarily duplicate up to 150 MB per input track.
+        return Pcm(data, sampleRate, channels, pcmOffset, usableSize)
     }
 
     /** Decode common device-supported formats (MP3, AAC/M4A and compressed WAV) to PCM. */
