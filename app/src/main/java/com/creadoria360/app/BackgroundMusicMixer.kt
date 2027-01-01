@@ -132,9 +132,23 @@ internal object BackgroundMusicMixer {
     }
 
     private fun readPcmWav(file: File): Pcm? {
+        // Compressed inputs are decoded by MediaExtractor below. Check the container
+        // signature before reading a WAV payload, otherwise an MP3/M4A could be
+        // needlessly loaded in full into RAM just to be rejected here.
+        val isWave = file.inputStream().use { input ->
+            val signature = ByteArray(12)
+            var read = 0
+            while (read < signature.size) {
+                val count = input.read(signature, read, signature.size - read)
+                if (count < 0) break
+                read += count
+            }
+            read == signature.size &&
+                String(signature, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+                String(signature, 8, 4, Charsets.US_ASCII) == "WAVE"
+        }
+        if (!isWave || file.length() < 45L) return null
         val data = file.readBytes()
-        if (data.size < 45 || String(data, 0, 4, Charsets.US_ASCII) != "RIFF" ||
-            String(data, 8, 4, Charsets.US_ASCII) != "WAVE") return null
         val header = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
         var offset = 12
         var encoding = -1
