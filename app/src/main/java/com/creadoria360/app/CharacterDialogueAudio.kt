@@ -47,6 +47,16 @@ internal object CharacterDialogueAudio {
                 if (sampleRate == 0) {
                     sampleRate = decoded.sampleRate
                     channels = decoded.channels
+                    if (line.sceneIndex > 1) {
+                        val sceneStartFrame = sampleRate.toLong() * durationSeconds * (line.sceneIndex - 1) / sceneCount
+                        var remaining = sceneStartFrame * channels * 2L
+                        val silence = ByteArray(64 * 1024)
+                        while (remaining > 0L) {
+                            val count = minOf(remaining, silence.size.toLong()).toInt()
+                            pcm.write(silence, 0, count)
+                            remaining -= count
+                        }
+                    }
                 } else {
                     require(sampleRate == decoded.sampleRate && channels == decoded.channels) {
                         "Android generó formatos de voz distintos entre diálogos."
