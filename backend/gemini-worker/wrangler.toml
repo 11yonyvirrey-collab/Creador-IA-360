@@ -2,3 +2,11 @@ name = "creador-ia-360-gemini-api"
 main = "worker.js"
 compatibility_date = "2026-12-29"
 workers_dev = true
+
+[[durable_objects.bindings]]
+name = "VIDEO_JOBS"
+class_name = "VideoJobStore"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["VideoJobStore"]
