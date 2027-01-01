@@ -1,0 +1,139 @@
+package com.creadoria360.app
+
+import android.content.Context
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.abs
+
+/**
+ * Synthesizes each parsed character line separately, then joins the PCM clips
+ * in screenplay order. Pitch differences are a local fallback when Android
+ * exposes only one Spanish voice.
+ */
+internal object CharacterDialogueAudio {
+    fun narrationText(script: String): String = buildString {
+        var inDialogue = false
+        script.lineSequence().forEach { raw ->
+            val line = raw.trim()
+            if (line.matches(Regex("^ESCENA\\s*\\d*\\s*[—–:-]?.*$", RegexOption.IGNORE_CASE))) {
+                inDialogue = false
+                append(raw).append('\n')
+            } else if (line.matches(Regex("^DIÁLOGOS?\\s*:?\\s*$", RegexOption.IGNORE_CASE))) {
+                inDialogue = true
+            } else if (!inDialogue) {
+                append(raw).append('\n')
+            }
+        }
+    }.trim()
+
+    suspend fun createDialogueTrack(context: Context, script: String, output: File) {
+        val lines = CharacterDialogueParser.parse(script)
+        require(lines.isNotEmpty()) { "El guion no contiene líneas de diálogo reconocibles." }
+        val pcm = ByteArrayOutputStream()
+        var sampleRate = 0
+        var channels = 0
+        val silenceMs = 180
+        lines.forEachIndexed { index, line ->
+            val temp = File(output.parentFile, output.nameWithoutExtension + "-line-$index.wav")
+            try {
+                val pitch = pitchForSpeaker(line.speaker)
+                NarrationAudio.createNarration(context, line.text, temp, pitch)
+                val decoded = readWav(temp)
+                if (sampleRate == 0) {
+                    sampleRate = decoded.sampleRate
+                    channels = decoded.channels
+                } else {
+                    require(sampleRate == decoded.sampleRate && channels == decoded.channels) {
+                        "Android generó formatos de voz distintos entre diálogos."
+                    }
+                    val silenceBytes = sampleRate * channels * 2 * silenceMs / 1000
+                    pcm.write(ByteArray(silenceBytes))
+                }
+                pcm.write(decoded.bytes)
+                require(pcm.size() <= 100_000_000) { "Los diálogos superan el límite de audio temporal." }
+            } finally {
+                temp.delete()
+            }
+        }
+        writeWav(output, pcm.toByteArray(), sampleRate, channels)
+    }
+
+    private fun pitchForSpeaker(speaker: String): Float {
+        val normalized = speaker.trim().lowercase()
+        val slot = (abs(normalized.hashCode()) % 3)
+        return when (slot) {
+            0 -> 0.88f
+            1 -> 1.0f
+            else -> 1.12f
+        }
+    }
+
+    private data class Wav(val bytes: ByteArray, val sampleRate: Int, val channels: Int)
+
+    private fun readWav(file: File): Wav {
+        val data = file.readBytes()
+        require(data.size >= 44 && String(data, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+            String(data, 8, 4, Charsets.US_ASCII) == "WAVE") {
+            "Android no generó un WAV válido para un diálogo."
+        }
+        val header = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
+        var offset = 12
+        var format = -1
+        var channels = 0
+        var sampleRate = 0
+        var bits = 0
+        var pcmOffset = -1
+        var pcmSize = 0
+        while (offset + 8 <= data.size) {
+            val size = header.getInt(offset + 4).toLong() and 0xffffffffL
+            val start = offset + 8
+            if (size > Int.MAX_VALUE || start.toLong() + size > data.size) break
+            when (String(data, offset, 4, Charsets.US_ASCII)) {
+                "fmt " -> if (size >= 16) {
+                    format = header.getShort(start).toInt() and 0xffff
+                    channels = header.getShort(start + 2).toInt() and 0xffff
+                    sampleRate = header.getInt(start + 4)
+                    bits = header.getShort(start + 14).toInt() and 0xffff
+                }
+                "data" -> {
+                    pcmOffset = start
+                    pcmSize = size.toInt()
+                    break
+                }
+            }
+            offset = start + size.toInt() + (size.toInt() and 1)
+        }
+        require(format == 1 && bits == 16 && channels in 1..2 && sampleRate >= 8_000 &&
+            pcmOffset >= 0 && pcmSize > 0) {
+            "El formato WAV de un diálogo no es compatible."
+        }
+        val usable = pcmSize - pcmSize % (channels * 2)
+        return Wav(data.copyOfRange(pcmOffset, pcmOffset + usable), sampleRate, channels)
+    }
+
+    private fun writeWav(file: File, pcm: ByteArray, sampleRate: Int, channels: Int) {
+        require(sampleRate > 0 && channels in 1..2 && pcm.isNotEmpty())
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray(Charsets.US_ASCII))
+            putInt(36 + pcm.size)
+            put("WAVE".toByteArray(Charsets.US_ASCII))
+            put("fmt ".toByteArray(Charsets.US_ASCII))
+            putInt(16)
+            putShort(1)
+            putShort(channels.toShort())
+            putInt(sampleRate)
+            putInt(sampleRate * channels * 2)
+            putShort((channels * 2).toShort())
+            putShort(16)
+            put("data".toByteArray(Charsets.US_ASCII))
+            putInt(pcm.size)
+        }.array()
+        file.parentFile?.mkdirs()
+        file.outputStream().buffered().use { stream ->
+            stream.write(header)
+            stream.write(pcm)
+        }
+    }
+}
