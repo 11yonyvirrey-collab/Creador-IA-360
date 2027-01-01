@@ -80,8 +80,22 @@ jobs:
           KEYTOOL_OUTPUT="$RUNNER_TEMP/release-certificate.txt"
           KEYTOOL_ERROR="$RUNNER_TEMP/release-keytool-error.txt"
           trap 'rm -f "$KEYSTORE_PATH" "$KEYTOOL_OUTPUT" "$KEYTOOL_ERROR"' EXIT
-          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-          test -s "$KEYSTORE_PATH"
+          BASE64_CLEAN="$(printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]')"
+          BASE64_LENGTH="${#BASE64_CLEAN}"
+          BASE64_REMAINDER=$((BASE64_LENGTH % 4))
+          if ! [[ "$BASE64_CLEAN" =~ ^[A-Za-z0-9+/]*={0,2}$ ]] || [ "$BASE64_REMAINDER" -ne 0 ]; then
+            echo "Release APK blocked: signing Base64 secret is malformed."
+            echo "Safe diagnostics: encoded length=$BASE64_LENGTH; length modulo 4=$BASE64_REMAINDER; whitespace was normalized; invalid alphabet or padding detected."
+            exit 1
+          fi
+          if ! printf '%s' "$BASE64_CLEAN" | base64 --decode > "$KEYSTORE_PATH"; then
+            echo "Release APK blocked: signing Base64 secret could not be decoded."
+            exit 1
+          fi
+          if [ ! -s "$KEYSTORE_PATH" ]; then
+            echo "Release APK blocked: decoded signing keystore is empty."
+            exit 1
+          fi
           set +e
           keytool -list -v -keystore "$KEYSTORE_PATH" -storepass "$RELEASE_KEYSTORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" > "$KEYTOOL_OUTPUT" 2> "$KEYTOOL_ERROR"
           KEYTOOL_STATUS=$?
