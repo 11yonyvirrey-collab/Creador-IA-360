@@ -86,7 +86,7 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           test -s "$KEYSTORE_PATH"
           ACTUAL_CERT_SHA256="$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
-          EXPECTED_CERT_SHA256="F120023752C384DFF5ED68C0FD8ADD7F4B6220A05F6D5967E4BDB78ACDBCDEDC"
+          EXPECTED_CERT_SHA256="C9AC4E9DAEF43CAE3D5EC2E5BC2841BCA21DF03AB638CC0E6E73E040DEA08231"
           if [ "$ACTUAL_CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]; then
             echo "Release APK blocked: signing certificate does not match the verified original certificate."
             exit 1
