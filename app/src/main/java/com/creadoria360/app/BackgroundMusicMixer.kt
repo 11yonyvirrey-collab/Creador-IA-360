@@ -210,8 +210,11 @@ internal object BackgroundMusicMixer {
             if (String(signature, 0, 4, Charsets.US_ASCII) != "RIFF" ||
                 String(signature, 8, 4, Charsets.US_ASCII) != "WAVE") return null
 
-            val riffEnd = minOf(fileSize, 8L + (ByteBuffer.wrap(signature, 4, 4)
-                .order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xffffffffL))
+            val riffEnd = 8L + (ByteBuffer.wrap(signature, 4, 4)
+                .order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xffffffffL)
+            // A RIFF container cannot extend beyond the actual file. Do not silently
+            // clamp a truncated declaration to EOF, or malformed WAVs may be accepted.
+            if (riffEnd < 12L || riffEnd > fileSize) return null
             var cursor = 12L
             var encoding = -1
             var channels = 0
@@ -224,13 +227,14 @@ internal object BackgroundMusicMixer {
             val chunkHeader = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
             val format = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
             while (cursor + 8L <= riffEnd) {
-                if (!readAt(cursor, chunkHeader)) break
+                if (!readAt(cursor, chunkHeader)) return null
                 val idBytes = ByteArray(4)
                 chunkHeader.get(idBytes)
                 val chunk = String(idBytes, Charsets.US_ASCII)
                 val size = chunkHeader.int.toLong() and 0xffffffffL
                 val payload = cursor + 8L
-                if (size > riffEnd - payload) break
+                val nextChunk = payload + size + (size and 1L)
+                if (nextChunk > riffEnd) return null
                 when (chunk) {
                     "fmt " -> if (encoding < 0 && size >= 16L && readAt(payload, format)) {
                         encoding = format.short.toInt() and 0xffff
@@ -248,7 +252,7 @@ internal object BackgroundMusicMixer {
                         pcmSize = size
                     }
                 }
-                cursor = payload + size + (size and 1L)
+                cursor = nextChunk
             }
             if (encoding != 1 || bits != 16 || channels !in 1..2 ||
                 sampleRate !in 8_000..96_000 || blockAlign != channels * 2 ||
