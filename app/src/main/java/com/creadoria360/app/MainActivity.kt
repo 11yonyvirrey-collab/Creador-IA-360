@@ -2924,7 +2924,7 @@ private fun SettingsScreen(context: Context, savedProjects: MutableList<CreatorP
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Voces neuronales sin conexión", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             Text("Supertonic 3 genera voces en el dispositivo, sin créditos por síntesis ni llamadas a servicios externos. Incluye voces femeninas y masculinas en español. El acento mexicano específico no está garantizado.", fontSize = 12.sp, color = Color.Gray)
-            Text("Descarga única aproximada: 123 MB. Después funciona sin conexión y se guarda en el almacenamiento privado de la app; no ocupa espacio dentro del APK.", fontSize = 12.sp)
+            Text("Descarga única aproximada: 123 MB (se recomienda Wi-Fi). Después funciona sin conexión y se guarda en el almacenamiento privado de la app; no ocupa espacio dentro del APK.", fontSize = 12.sp)
             if (neuralModelInstalled) {
                 Text("✓ Modelo instalado", color = Color(0xFF26734D), fontSize = 13.sp)
             } else if (neuralDownloading) {

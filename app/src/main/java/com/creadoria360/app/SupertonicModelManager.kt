@@ -49,7 +49,7 @@ internal object SupertonicModelManager {
         withContext(Dispatchers.IO) {
             require(URL(DOWNLOAD_URL).protocol == "https") { "La descarga debe usar HTTPS." }
             if (isInstalled(context)) {
-                onProgress(100)
+                reportProgress(100)
                 return@withContext modelDirectory(context)
             }
             val available = StatFs(context.filesDir.absolutePath).availableBytes
@@ -57,6 +57,14 @@ internal object SupertonicModelManager {
                 "Se necesitan al menos 500 MB libres para instalar el modelo."
             }
             val jobContext = currentCoroutineContext()
+            var lastProgress = -1
+            fun reportProgress(value: Int) {
+                val bounded = value.coerceIn(0, 100)
+                if (bounded != lastProgress) {
+                    lastProgress = bounded
+                    onProgress(bounded)
+                }
+            }
             val archive = File(context.cacheDir, ARCHIVE_NAME)
             val parent = File(context.filesDir, "tts-models")
             val staging = File(parent, ".supertonic-staging")
@@ -90,7 +98,7 @@ internal object SupertonicModelManager {
                             downloaded += count
                             require(downloaded <= ARCHIVE_SIZE) { "La descarga supera el tamaño esperado." }
                             output.write(buffer, 0, count)
-                            onProgress((downloaded * 70L / ARCHIVE_SIZE).toInt().coerceIn(0, 70))
+                            reportProgress((downloaded * 70L / ARCHIVE_SIZE).toInt().coerceIn(0, 70))
                         }
                     }
                 }
@@ -154,7 +162,7 @@ internal object SupertonicModelManager {
                         require(written == entry.size && destination.length() == entry.size) {
                             "Un archivo del modelo quedó incompleto."
                         }
-                        onProgress(70 + extracted.size * 4)
+                        reportProgress(70 + extracted.size * 4)
                     }
                 }
                 require(extracted == requiredFiles) {

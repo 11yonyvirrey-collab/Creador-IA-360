@@ -112,11 +112,13 @@ internal object BackgroundMusicMixer {
             dialogue = dialogueWav?.let(::readPcm)
             val sampleRate = narration?.sampleRate ?: dialogue?.sampleRate ?: music.sampleRate
             val channels = narration?.channels ?: dialogue?.channels ?: music.channels
-            require(narration == null || narration.sampleRate == sampleRate && narration.channels == channels) {
-                "El formato de narración no coincide con el de los diálogos."
+            // sampleAt() resamples each source to the output rate. Keep channel
+            // layouts aligned, but allow Android TTS and Supertonic to use different rates.
+            require(narration == null || narration.channels == channels) {
+                "Los canales de narración no coinciden con los diálogos."
             }
-            require(dialogue == null || dialogue.sampleRate == sampleRate && dialogue.channels == channels) {
-                "El formato de diálogos no coincide con la narración."
+            require(dialogue == null || dialogue.channels == channels) {
+                "Los canales de diálogo no coinciden con la narración."
             }
             val frameCount = Math.multiplyExact(sampleRate, durationSeconds)
             val dataSize = Math.multiplyExact(Math.multiplyExact(frameCount, channels), 2)
