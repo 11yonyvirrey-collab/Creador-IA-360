@@ -85,6 +85,7 @@ internal fun VideoExportScreen(context: Context) {
                         }
                         val temp = File(context.cacheDir, "creador360-render-${System.currentTimeMillis()}.mp4")
                         val wav = File(context.cacheDir, "creador360-narration-${System.currentTimeMillis()}.wav")
+                        val dialogue = File(context.cacheDir, "creador360-dialogue-${System.currentTimeMillis()}.wav")
                         val music = File(context.cacheDir, "creador360-music-${System.currentTimeMillis()}.wav")
                         val mixed = File(context.cacheDir, "creador360-mix-${System.currentTimeMillis()}.wav")
                         val narrated = File(context.cacheDir, "creador360-audio-video-${System.currentTimeMillis()}.mp4")
@@ -92,22 +93,31 @@ internal fun VideoExportScreen(context: Context) {
                             LocalVideoRenderer.render(temp, title, script, seconds, sceneImages = sceneBitmaps) { value ->
                                 scope.launch(Dispatchers.Main.immediate) { progress = value }
                             }
-                            if (includeNarration) NarrationAudio.createNarration(context, script, wav)
+                            val dialogueLines = CharacterDialogueParser.parse(script)
+                            if (includeNarration) {
+                                val spokenNarration = CharacterDialogueAudio.narrationText(script).ifBlank { script }
+                                NarrationAudio.createNarration(context, spokenNarration, wav)
+                                if (dialogueLines.isNotEmpty()) {
+                                    CharacterDialogueAudio.createDialogueTrack(context, script, dialogue)
+                                }
+                            }
                             val selectedMusic = musicUri
                             val finalVideo = if (includeNarration || selectedMusic != null) {
-                                val audioToMux = if (selectedMusic != null) {
+                                if (selectedMusic != null) {
                                     context.contentResolver.openInputStream(selectedMusic)?.use { input ->
                                         music.outputStream().use { output -> input.copyTo(output) }
                                     } ?: error("No se pudo leer el archivo de música.")
-                                    BackgroundMusicMixer.mixToWav(
-                                        narrationWav = if (includeNarration) wav else null,
-                                        musicWav = music,
-                                        outputWav = mixed,
-                                        musicVolume = musicVolume,
-                                        durationSeconds = seconds
-                                    )
-                                    mixed
-                                } else wav
+                                } else {
+                                    CharacterDialogueAudio.createSilenceTrack(music, seconds)
+                                }
+                                val audioToMux = BackgroundMusicMixer.mixToWav(
+                                    narrationWav = if (includeNarration && wav.isFile) wav else null,
+                                    musicWav = music,
+                                    outputWav = mixed,
+                                    musicVolume = if (selectedMusic == null) 0f else musicVolume,
+                                    durationSeconds = seconds,
+                                    dialogueWav = if (includeNarration && dialogue.isFile) dialogue else null
+                                )
                                 NarrationAudio.muxVideoWithNarration(temp, audioToMux, narrated, seconds)
                                 narrated
                             } else temp
@@ -123,6 +133,7 @@ internal fun VideoExportScreen(context: Context) {
                         } finally {
                             temp.delete()
                             wav.delete()
+                            dialogue.delete()
                             music.delete()
                             mixed.delete()
                             narrated.delete()
@@ -157,7 +168,7 @@ internal fun VideoExportScreen(context: Context) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Narración local en español")
-                Text("Lee el guion guardado con la voz instalada en Android. No necesita micrófono ni conexión a una API. La disponibilidad depende de que el dispositivo tenga datos de voz en español.")
+                Text("Lee la narración y genera por separado las intervenciones de cada personaje, con variaciones de tono locales. No necesita micrófono ni conexión a una API. La disponibilidad depende de que el dispositivo tenga datos de voz en español.")
                 Row {
                     Checkbox(checked = narrationEnabled, onCheckedChange = { narrationEnabled = it }, enabled = !working && script.isNotBlank())
                     Text("Añadir narración del guion al MP4", modifier = Modifier.padding(top = 12.dp))
@@ -165,7 +176,7 @@ internal fun VideoExportScreen(context: Context) {
                 if (script.isBlank()) {
                     Text("Primero prepara y guarda un guion en Crear.")
                 } else if (narrationEnabled) {
-                    Text("La narración se generará durante la exportación. Si Android no tiene una voz española compatible, se mostrará un error y no se guardará un video incompleto.")
+                    Text("La narración y los diálogos detectados se sintetizarán durante la exportación. Cada personaje tendrá una variación de tono; la voz base depende del motor español instalado.")
                 } else {
                     Text("La exportación se realizará sin voz.")
                 }
