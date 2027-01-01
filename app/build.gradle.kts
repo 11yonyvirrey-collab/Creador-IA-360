@@ -58,6 +58,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // On-device neural TTS runtime (Piper/VITS through sherpa-onnx).
     implementation("com.github.k2-fsa:sherpa-onnx:v2.0.4")
+    // Official sherpa-onnx Android frontend for Piper VITS models.
+    implementation("com.github.csukuangfj.piper-phonemize:piper-phonemize:v1.6.1")
     implementation("org.apache.commons:commons-compress:1.27.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
