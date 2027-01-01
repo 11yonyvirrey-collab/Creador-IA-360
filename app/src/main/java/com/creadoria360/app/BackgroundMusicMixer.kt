@@ -98,17 +98,26 @@ internal object BackgroundMusicMixer {
         musicWav: File,
         outputWav: File,
         musicVolume: Float,
-        durationSeconds: Int
+        durationSeconds: Int,
+        dialogueWav: File? = null
     ): File {
         require(durationSeconds in 1..600) { "La duración del audio no es válida." }
         require(musicVolume in 0f..1f) { "El volumen de música debe estar entre 0 y 100%." }
         val music = readPcm(musicWav)
         var narration: Pcm? = null
+        var dialogue: Pcm? = null
         try {
             require(music.frames > 0) { "La pista de música no contiene audio." }
             narration = narrationWav?.let(::readPcm)
-            val sampleRate = narration?.sampleRate ?: music.sampleRate
-            val channels = narration?.channels ?: music.channels
+            dialogue = dialogueWav?.let(::readPcm)
+            val sampleRate = narration?.sampleRate ?: dialogue?.sampleRate ?: music.sampleRate
+            val channels = narration?.channels ?: dialogue?.channels ?: music.channels
+            require(narration == null || narration.sampleRate == sampleRate && narration.channels == channels) {
+                "El formato de narración no coincide con el de los diálogos."
+            }
+            require(dialogue == null || dialogue.sampleRate == sampleRate && dialogue.channels == channels) {
+                "El formato de diálogos no coincide con la narración."
+            }
             val frameCount = Math.multiplyExact(sampleRate, durationSeconds)
             val dataSize = Math.multiplyExact(Math.multiplyExact(frameCount, channels), 2)
             writeWavStreaming(outputWav, sampleRate, channels, dataSize) { stream ->
@@ -122,9 +131,10 @@ internal object BackgroundMusicMixer {
                         .order(ByteOrder.LITTLE_ENDIAN)
                     repeat(framesInChunk) {
                         for (channel in 0 until channels) {
-                            val voice = narration?.let { sampleAt(it, frame, sampleRate, channel, false) } ?: 0f
+                            val narrationSample = narration?.let { sampleAt(it, frame, sampleRate, channel, false) } ?: 0f
+                            val dialogueSample = dialogue?.let { sampleAt(it, frame, sampleRate, channel, false) } ?: 0f
                             val background = sampleAt(music, frame, sampleRate, channel, true) * musicVolume
-                            val mixed = (voice + background).coerceIn(-1f, 1f)
+                            val mixed = (narrationSample + dialogueSample + background).coerceIn(-1f, 1f)
                             chunk.putShort((mixed * 32767f).toInt().toShort())
                         }
                         frame++
@@ -135,6 +145,7 @@ internal object BackgroundMusicMixer {
             return outputWav
         } finally {
             runCatching { narration?.close() }
+            runCatching { dialogue?.close() }
             runCatching { music.close() }
         }
     }
