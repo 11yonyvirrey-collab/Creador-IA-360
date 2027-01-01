@@ -25,7 +25,7 @@ import kotlin.coroutines.resumeWithException
 internal object NarrationAudio {
     private data class PcmWav(val bytes: ByteArray, val sampleRate: Int, val channels: Int)
 
-     suspend fun createNarration(context: Context, text: String, wavFile: File, pitch: Float = 1.0f) {
+     suspend fun createNarration(context: Context, text: String, wavFile: File, pitch: Float = 1.0f, voiceIndex: Int? = null) {
         val cleanText = text.trim().take(12_000)
         require(cleanText.isNotBlank()) { "No hay texto para narrar." }
         withContext(Dispatchers.Main.immediate) {
@@ -54,7 +54,19 @@ internal object NarrationAudio {
                         return@TextToSpeech
                     }
                     tts.setSpeechRate(1.0f)
-                    tts.setPitch(pitch.coerceIn(0.5f, 2.0f))
+                    // Prefer distinct, already-installed offline Spanish voices. Never
+                    // select a network voice or download anything during export.
+                    val localSpanishVoices = tts.voices.orEmpty()
+                        .filter { it.locale.language == "es" && !it.isNetworkConnectionRequired }
+                        .sortedWith(compareBy({ it.locale.country != "MX" }, { -it.quality }, { it.name }))
+                    val selectedVoice = voiceIndex?.takeIf { localSpanishVoices.isNotEmpty() }
+                        ?.let { localSpanishVoices[Math.floorMod(it, localSpanishVoices.size)] }
+                    if (selectedVoice != null) {
+                        runCatching { tts.voice = selectedVoice }
+                    }
+                    // If Android exposes only one local Spanish voice, retain the
+                    // existing pitch fallback rather than pretending another voice exists.
+                    tts.setPitch(if (localSpanishVoices.size > 1 && selectedVoice != null) 1.0f else pitch.coerceIn(0.5f, 2.0f))
                     tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String) = Unit
                         override fun onDone(utteranceId: String) = finish()
