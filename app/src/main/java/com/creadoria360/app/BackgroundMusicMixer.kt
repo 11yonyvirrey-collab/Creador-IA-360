@@ -244,8 +244,11 @@ internal object BackgroundMusicMixer {
                 "No se pudo decodificar una pista de audio mono o estéreo compatible."
             }
             val frameBytes = channels * 2
+            // toByteArray() already creates the final owned PCM buffer. Keep it directly
+            // and limit the readable region to complete frames instead of copying again.
             val bytes = decoded.toByteArray()
-            return Pcm(bytes.copyOf(bytes.size - bytes.size % frameBytes), sampleRate, channels)
+            val usableSize = bytes.size - bytes.size % frameBytes
+            return Pcm(bytes, sampleRate, channels, 0, usableSize)
         } catch (error: Exception) {
             throw IllegalArgumentException(
                 error.message?.takeIf { it.isNotBlank() }
