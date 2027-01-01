@@ -1,27 +1,32 @@
 # Resguardo de firma y secretos — Creador IA 360
 
-## Regla de seguridad
-Este directorio contiene únicamente documentación y plantillas. **No subir aquí** archivos .jks, .keystore, contraseñas, alias privados, tokens ni archivos Base64 de una firma. El archivo .gitignore excluye esos materiales del repositorio.
+## Nueva identidad estable de publicación
+Se generó una nueva llave de publicación para Creador IA 360. Esta llave será la identidad estable de firma para las versiones futuras.
 
-## Firma de Android
-La firma de una actualización debe usar exactamente el mismo keystore, alias y credenciales que la versión instalada anteriormente. Crear otra firma no recupera la anterior y puede causar el error «conflicto de paquete».
+- Archivo: `creadoria360-release.jks`
+- Alias: `creadoria360-release`
+- Certificado SHA-256: `67:C9:ED:15:90:DC:62:8C:02:17:40:4E:16:16:F5:4D:CE:DD:37:5F:88:90:46:C1:06:44:EC:E5:C5:ED:CA:DB`
+- Próxima versión configurada: 1.8.2 (versionCode 10).
 
-Mantén una copia del keystore original en dos ubicaciones privadas bajo tu control, cifradas y protegidas con contraseña. Conserva por separado, en un gestor de contraseñas, el alias, la contraseña del keystore y la contraseña de la clave. Comprueba que puedes descifrar y leer la copia de respaldo antes de depender de ella.
+**La llave privada y sus contraseñas NO están en este repositorio.** El archivo JKS debe conservarse en dos copias privadas y seguras. Nunca regenerarlo para futuras compilaciones.
 
-## Automatización con GitHub Actions
-Cuando se configure la firma de versiones, se deberán cargar como GitHub Actions Secrets del repositorio:
-- ANDROID_KEYSTORE_BASE64: contenido Base64 del keystore.
-- ANDROID_KEYSTORE_PASSWORD: contraseña del almacén.
-- ANDROID_KEY_ALIAS: alias de la clave.
-- ANDROID_KEY_PASSWORD: contraseña de la clave.
+## GitHub Actions
+Configurar en Settings > Secrets and variables > Actions los secretos:
+- `ANDROID_KEYSTORE_BASE64`: contenido del archivo ANDROID_KEYSTORE_BASE64.txt.
+- `ANDROID_KEYSTORE_PASSWORD`: contraseña del almacén.
+- `ANDROID_KEY_ALIAS`: alias `creadoria360-release`.
+- `ANDROID_KEY_PASSWORD`: contraseña de la clave.
 
-El workflow deberá reconstruir el keystore temporalmente durante el job, firmar el APK y borrar el archivo temporal al finalizar. Los secretos no se deben imprimir en logs ni guardar como artefactos. Si faltan secretos, el build debe producir una APK de diagnóstico no firmada para distribución, o detener la publicación; nunca generar una identidad de firma nueva silenciosamente.
+El workflow compara el certificado con la huella SHA-256 indicada arriba antes de generar Release. No imprime secretos ni conserva el keystore temporal.
 
-## Recuperación
-GitHub Actions puede volver a usar secretos que ya estén configurados, pero no permite recuperar ni mostrar sus valores. ChatGPT tampoco puede reconstruir una clave privada perdida. Si se pierden el keystore original y todas sus copias, no existe una recuperación automática de esa misma firma.
+## Cambio de firma e instalación
+Esta nueva llave NO coincide con el certificado de la versión previamente instalada. Android no permitirá actualizar esa instalación directamente. Para pasar a la nueva identidad:
+1. Esperar a que el APK Release esté compilado y su firma se verifique.
+2. Guardar cualquier dato local que se quiera conservar.
+3. Desinstalar la versión anterior e instalar el APK Release nuevo.
+4. Mantener la nueva llave y contraseñas de forma permanente para todas las versiones posteriores.
 
-## Claves de proveedores de IA
-Las claves Gemini/OpenAI deben permanecer en el backend como secretos del proveedor. No incluirlas en el APK, en preferencias compartidas ni en este repositorio.
+El usuario autorizó una nueva firma estable y confirmó que no tiene proyectos importantes que necesite conservar. Aun así, no desinstalar automáticamente ni afirmar que la app quedó instalada: la instalación requiere acción en el dispositivo del usuario.
 
-## Estado de verificación
-La aplicación instalada de referencia (`com.creadoria360.app`, versión 1.8.1, versionCode 9) reporta el certificado SHA-256 `C9:AC:4E:9D:AE:F4:3C:AE:3D:5E:C2:E5:BC:28:41:BC:A2:1D:F0:3A:B6:38:CC:0E:6E:73:E0:40:DE:A0:82:31`. El workflow compara la llave de Release contra esta huella y bloquea la compilación firmada si no coincide. Las llaves revisadas previamente reportaron `F1:20:...`, que no coincide; aún falta localizar y verificar una copia original que produzca exactamente la huella de la app instalada. No configurar ni reemplazar secretos hasta confirmar esa coincidencia.
+## Seguridad
+No subir archivos JKS, contraseñas, tokens ni contenido Base64 al repositorio. No incluir claves de proveedores IA en el APK. La llave de firma debe permanecer privada.
