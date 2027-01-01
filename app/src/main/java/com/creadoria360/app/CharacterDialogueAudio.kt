@@ -15,15 +15,27 @@ import kotlin.math.abs
 internal object CharacterDialogueAudio {
     fun narrationText(script: String): String = buildString {
         var inDialogue = false
+        var insideScene = false
+        val sceneHeading = Regex("^ESCENA\\s*\\d*\\s*[—–:-]?.*$", RegexOption.IGNORE_CASE)
+        val dialogueHeading = Regex("^DIÁLOGOS?\\s*:?\\s*$", RegexOption.IGNORE_CASE)
+        val nonSpokenHeading = Regex("^(TÍTULO|TITULO|IDEA|PERSONAJES|OBSERVACIONES?|NOTAS?|INDICACIONES?|DURACIÓN|DURACION|FORMATO|MÚSICA|MUSICA|VOZ)\\s*:", RegexOption.IGNORE_CASE)
+        val actionPrefix = Regex("^(ACCIÓN|ACCION|DESCRIPCIÓN|DESCRIPCION|NARRADOR)\\s*:\\s*", RegexOption.IGNORE_CASE)
         script.lineSequence().forEach { raw ->
             val line = raw.trim()
-            if (line.matches(Regex("^ESCENA\\s*\\d*\\s*[—–:-]?.*$", RegexOption.IGNORE_CASE))) {
-                inDialogue = false
-                append(raw).append('\n')
-            } else if (line.matches(Regex("^DIÁLOGOS?\\s*:?\\s*$", RegexOption.IGNORE_CASE))) {
-                inDialogue = true
-            } else if (!inDialogue) {
-                append(raw).append('\n')
+            when {
+                line.isEmpty() -> Unit
+                sceneHeading.matches(line) -> {
+                    inDialogue = false
+                    insideScene = true
+                }
+                dialogueHeading.matches(line) -> inDialogue = true
+                inDialogue -> Unit
+                nonSpokenHeading.containsMatchIn(line) -> Unit
+                insideScene -> {
+                    val spoken = line.replace(actionPrefix, "").trim()
+                    if (spoken.isNotBlank()) append(spoken).append(' ')
+                }
+                else -> Unit
             }
         }
     }.trim()
