@@ -5,12 +5,11 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.abs
 
 /**
  * Synthesizes each parsed character line separately, then joins the PCM clips
- * in screenplay order. Pitch differences are a local fallback when Android
- * exposes only one Spanish voice.
+ * in screenplay order. Supertonic provides distinct speaker IDs when installed;
+ * Android's local Spanish voices remain the offline fallback.
  */
 internal object CharacterDialogueAudio {
     fun narrationText(script: String): String = buildString {
@@ -40,7 +39,7 @@ internal object CharacterDialogueAudio {
         }
     }.trim()
 
-    suspend fun createDialogueTrack(context: Context, script: String, output: File, durationSeconds: Int) {
+    suspend fun createDialogueTrack(context: Context, script: String, output: File, durationSeconds: Int, neuralSession: SupertonicVoiceSession? = null) {
         require(durationSeconds in 1..600) { "La duración del video no es válida." }
         val lines = CharacterDialogueParser.parse(script)
         require(lines.isNotEmpty()) { "El guion no contiene líneas de diálogo reconocibles." }
@@ -57,8 +56,16 @@ internal object CharacterDialogueAudio {
         lines.forEachIndexed { index, line ->
             val temp = File(output.parentFile, output.nameWithoutExtension + "-line-$index.wav")
             try {
-                val pitch = pitchForSpeaker(line.speaker)
-                NarrationAudio.createNarration(context, line.text, temp, pitch, speakerVoiceIndices[line.speaker])
+                val voiceIndex = speakerVoiceIndices[line.speaker] ?: 0
+                NarrationAudio.createNarration(
+                    context = context,
+                    text = line.text,
+                    wavFile = temp,
+                    pitch = 1.0f,
+                    voiceIndex = voiceIndex,
+                    neuralSession = neuralSession,
+                    neuralVoiceId = SupertonicVoiceSession.characterVoiceId(voiceIndex)
+                )
                 val decoded = readWav(temp)
                 if (sampleRate == 0) {
                     sampleRate = decoded.sampleRate
@@ -142,16 +149,6 @@ internal object CharacterDialogueAudio {
                 stream.write(silence, 0, count)
                 remaining -= count
             }
-        }
-    }
-
-    private fun pitchForSpeaker(speaker: String): Float {
-        val normalized = speaker.trim().lowercase()
-        val slot = (abs(normalized.hashCode()) % 3)
-        return when (slot) {
-            0 -> 0.88f
-            1 -> 1.0f
-            else -> 1.12f
         }
     }
 

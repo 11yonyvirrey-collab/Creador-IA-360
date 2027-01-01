@@ -89,6 +89,7 @@ internal fun VideoExportScreen(context: Context) {
                         val music = File(context.cacheDir, "creador360-music-${System.currentTimeMillis()}.wav")
                         val mixed = File(context.cacheDir, "creador360-mix-${System.currentTimeMillis()}.wav")
                         val narrated = File(context.cacheDir, "creador360-audio-video-${System.currentTimeMillis()}.mp4")
+                        var neuralSession: SupertonicVoiceSession? = null
                         try {
                             LocalVideoRenderer.render(temp, title, script, seconds, sceneImages = sceneBitmaps) { value ->
                                 scope.launch(Dispatchers.Main.immediate) { progress = value }
@@ -96,11 +97,22 @@ internal fun VideoExportScreen(context: Context) {
                             val dialogueLines = CharacterDialogueParser.parse(script)
                             val spokenNarration = CharacterDialogueAudio.narrationText(script)
                             val hasNarration = includeNarration && spokenNarration.isNotBlank()
+                            if ((hasNarration || dialogueLines.isNotEmpty()) && SupertonicModelManager.isInstalled(context)) {
+                                neuralSession = runCatching {
+                                    SupertonicVoiceSession(SupertonicModelManager.modelDirectory(context))
+                                }.getOrNull()
+                            }
                             if (hasNarration) {
-                                NarrationAudio.createNarration(context, spokenNarration, wav)
+                                NarrationAudio.createNarration(
+                                    context = context,
+                                    text = spokenNarration,
+                                    wavFile = wav,
+                                    neuralSession = neuralSession,
+                                    neuralVoiceId = 0
+                                )
                             }
                             if (dialogueLines.isNotEmpty()) {
-                                CharacterDialogueAudio.createDialogueTrack(context, script, dialogue, seconds)
+                                CharacterDialogueAudio.createDialogueTrack(context, script, dialogue, seconds, neuralSession)
                             }
                             val selectedMusic = musicUri
                             val finalVideo = if (includeNarration || dialogueLines.isNotEmpty() || selectedMusic != null) {
@@ -136,6 +148,7 @@ internal fun VideoExportScreen(context: Context) {
                                 else -> "MP4 exportado correctamente con ${sceneBitmaps.size} imagen(es) de escena."
                             }
                         } finally {
+                            neuralSession?.close()
                             temp.delete()
                             wav.delete()
                             dialogue.delete()

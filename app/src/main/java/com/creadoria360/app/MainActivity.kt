@@ -2796,6 +2796,12 @@ private fun SettingsScreen(context: Context, savedProjects: MutableList<CreatorP
     var backupStatus by remember { mutableStateOf("Exporta una copia de tus proyectos para conservarla fuera del teléfono.") }
     var localSnapshotCount by remember { mutableIntStateOf(readProjectSnapshotCount(context)) }
     var showSnapshotRestoreDialog by remember { mutableStateOf(false) }
+    var neuralModelInstalled by remember { mutableStateOf(SupertonicModelManager.isInstalled(context)) }
+    var neuralDownloading by remember { mutableStateOf(false) }
+    var neuralProgress by remember { mutableIntStateOf(0) }
+    var neuralStatus by remember { mutableStateOf(if (neuralModelInstalled) "Modelo neuronal instalado y listo para uso sin conexión." else "Descarga opcional; el modelo no se incluye en el APK.") }
+    var showNeuralLicenseDialog by remember { mutableStateOf(false) }
+    val settingsScope = rememberCoroutineScope()
 
     val exportProjectsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -2916,6 +2922,26 @@ private fun SettingsScreen(context: Context, savedProjects: MutableList<CreatorP
     }
     Card(shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Voces neuronales sin conexión", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Supertonic 3 genera voces en el dispositivo, sin créditos por síntesis ni llamadas a servicios externos. Incluye voces femeninas y masculinas en español. El acento mexicano específico no está garantizado.", fontSize = 12.sp, color = Color.Gray)
+            Text("Descarga única aproximada: 123 MB. Después funciona sin conexión y se guarda en el almacenamiento privado de la app; no ocupa espacio dentro del APK.", fontSize = 12.sp)
+            if (neuralModelInstalled) {
+                Text("✓ Modelo instalado", color = Color(0xFF26734D), fontSize = 13.sp)
+            } else if (neuralDownloading) {
+                LinearProgressIndicator(progress = { neuralProgress / 100f }, modifier = Modifier.fillMaxWidth())
+                Text("Descargando y verificando: $neuralProgress%", fontSize = 12.sp)
+            }
+            Button(
+                onClick = { showNeuralLicenseDialog = true },
+                enabled = !neuralDownloading && !neuralModelInstalled,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (neuralModelInstalled) "Modelo neuronal listo" else if (neuralDownloading) "Descargando…" else "Descargar voces neuronales (~123 MB)") }
+            Text(neuralStatus, fontSize = 12.sp, color = Purple)
+            Text("Si el modelo no está instalado o falla, la exportación conserva Android TTS como respaldo. Las voces generadas deben identificarse como audio sintético de IA.", fontSize = 11.sp, color = Color.Gray)
+        }
+    }
+    Card(shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Respaldo y recuperación de proyectos", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             Text("Guarda tus proyectos en un archivo JSON que puedes conservar en Drive, una memoria USB u otra ubicación. También puedes restaurarlos desde ese archivo.", fontSize = 12.sp, color = Color.Gray)
             Button(onClick = { exportProjectsLauncher.launch("Creador-IA-360-respaldo.json") }, modifier = Modifier.fillMaxWidth()) {
@@ -2941,6 +2967,47 @@ private fun SettingsScreen(context: Context, savedProjects: MutableList<CreatorP
             Text("Pendiente: radar en vivo, API de IA, publicación oficial y diagnóstico avanzado", fontSize = 12.sp, color = Color(0xFF8A4B00))
             Text("La aplicación no puede actualizarse a sí misma silenciosamente. Las nuevas versiones se revisarán y se instalarán con tu autorización.", fontSize = 12.sp, color = Color.Gray)
         }
+    }
+    if (showNeuralLicenseDialog) {
+        AlertDialog(
+            onDismissRequest = { showNeuralLicenseDialog = false },
+            title = { Text("Licencia y uso responsable de Supertonic 3") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Antes de descargar, revisa la licencia OpenRAIL-M. El modelo tiene restricciones de uso: no debe emplearse para actividades ilegales, causar daño, explotar a menores, difundir desinformación dañina o vulnerar la privacidad.")
+                    Text("El audio generado es sintético. No lo presentes como una grabación de una persona real ni uses una voz para suplantar a alguien sin autorización.")
+                    Text("La descarga es de aproximadamente 123 MB. La síntesis posterior se realiza localmente.")
+                    TextButton(onClick = {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE"))) }
+                    }) { Text("Leer licencia OpenRAIL-M completa") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showNeuralLicenseDialog = false
+                    prefs.edit().putBoolean("supertonic_openrail_accepted", true).apply()
+                    settingsScope.launch {
+                        neuralDownloading = true
+                        neuralProgress = 0
+                        neuralStatus = "Descargando el modelo oficial y verificando su integridad…"
+                        try {
+                            SupertonicModelManager.download(context) { value ->
+                                settingsScope.launch { neuralProgress = value }
+                            }
+                            neuralModelInstalled = true
+                            neuralStatus = "Descarga verificada. Las voces neuronales ya están disponibles sin conexión."
+                        } catch (error: Exception) {
+                            neuralStatus = "No se pudo instalar el modelo: ${error.message ?: "error de descarga"}"
+                        } finally {
+                            neuralDownloading = false
+                        }
+                    }
+                }) { Text("Acepto la licencia y descargar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNeuralLicenseDialog = false }) { Text("Cancelar") }
+            }
+        )
     }
     if (showSnapshotRestoreDialog) {
         AlertDialog(

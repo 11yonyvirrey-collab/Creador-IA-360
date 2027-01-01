@@ -8,6 +8,7 @@ import android.media.MediaMuxer
 import android.os.Build
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -25,9 +26,28 @@ import kotlin.coroutines.resumeWithException
 internal object NarrationAudio {
     private data class PcmWav(val bytes: ByteArray, val sampleRate: Int, val channels: Int)
 
-     suspend fun createNarration(context: Context, text: String, wavFile: File, pitch: Float = 1.0f, voiceIndex: Int? = null) {
+     suspend fun createNarration(
+        context: Context,
+        text: String,
+        wavFile: File,
+        pitch: Float = 1.0f,
+        voiceIndex: Int? = null,
+        neuralSession: SupertonicVoiceSession? = null,
+        neuralVoiceId: Int = 0
+    ) {
         val cleanText = text.trim().take(12_000)
         require(cleanText.isNotBlank()) { "No hay texto para narrar." }
+        if (neuralSession != null) {
+            try {
+                neuralSession.synthesize(cleanText, wavFile, neuralVoiceId)
+                return
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep export available if the optional neural model fails at runtime.
+                wavFile.delete()
+            }
+        }
         withContext(Dispatchers.Main.immediate) {
             suspendCancellableCoroutine<Unit> { continuation ->
                 var engine: TextToSpeech? = null
