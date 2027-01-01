@@ -19,10 +19,16 @@ export default {
       }});
     }
     if (url.pathname === "/health" && request.method === "GET") {
+      const geminiConfigured = Boolean(env.GEMINI_API_KEY);
+      const openaiConfigured = false;
       return reply({
         ok: true,
         service: "creador-ia-360-gemini-proxy",
-        configured: Boolean(env.GEMINI_API_KEY && env.APP_ACCESS_TOKEN)
+        configured: Boolean(env.APP_ACCESS_TOKEN && geminiConfigured),
+        providers: {
+          gemini: geminiConfigured,
+          openai: openaiConfigured
+        }
       });
     }
     if (url.pathname !== "/api/gemini" || request.method !== "POST") {
