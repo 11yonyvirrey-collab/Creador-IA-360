@@ -358,7 +358,7 @@ fun VideoCreatorApp() {
                                             selected = selectedEngine,
                                             backendUrl = backendUrl,
                                             task = AiTask.SCRIPT,
-                                            userInput = "Escribe un guion original para el proyecto '$projectName'. Idea: $prompt. Estilo: $style. Duración: $duration. Crea cuatro escenas con acciones y diálogos completos, distintos entre sí y específicos de la situación. Cada personaje debe tener voz propia. Evita repetir frases o usar diálogos genéricos. Español mexicano.\\n\\n$productionContext\\n\\nREGLA OBLIGATORIA: respeta nombres, rasgos, relaciones, reglas del universo y hechos de continuidad. Si falta información, marca POR DEFINIR; no contradigas el canon.",
+                                            userInput = "Escribe un guion original para el proyecto '$projectName'. Idea: $prompt. Estilo: $style. Duración: $duration. Crea cuatro escenas con acciones y diálogos completos, distintos entre sí y específicos de la situación. Cada personaje debe tener voz propia. Evita repetir frases o usar diálogos genéricos. Español mexicano.\n\n$productionContext\n\nREGLA OBLIGATORIA: respeta nombres, rasgos, relaciones, reglas del universo y hechos de continuidad. Si falta información, marca POR DEFINIR; no contradigas el canon.",
                                             accessToken = token
                                         )
                                     }.getOrNull()?.takeIf {
@@ -370,8 +370,8 @@ fun VideoCreatorApp() {
                                     idea = prompt,
                                     style = style,
                                     duration = duration,
-                                     voice = voice,
-                                     productionContext = productionContext,
+                                    voice = voice,
+                                    productionContext = productionContext
                                 )
                                 status = if (remote != null) {
                                     "Guion generado con ${remote.result.engine.label}. Revisa y guarda tu proyecto."
