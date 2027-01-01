@@ -73,8 +73,9 @@ internal object NarrationAudio {
         }
     }
 
-    fun muxVideoWithNarration(videoFile: File, wavFile: File, outputFile: File) {
-        val pcm = readPcmWav(wavFile)
+    fun muxVideoWithNarration(videoFile: File, wavFile: File, outputFile: File, durationSeconds: Int) {
+        val decoded = readPcmWav(wavFile)
+        val pcm = decoded.copy(bytes = PcmAudioDuration.trim(decoded.bytes, decoded.sampleRate, decoded.channels, durationSeconds))
         val encodedAudio = File(outputFile.parentFile, outputFile.nameWithoutExtension + "-voice.m4a")
         try {
             encodeAac(pcm, encodedAudio)
@@ -275,5 +276,20 @@ internal object NarrationAudio {
             video.release()
             audio.release()
         }
+    }
+}
+
+/** Keeps synthesized narration within the exact duration selected for the video. */
+internal object PcmAudioDuration {
+    fun trim(bytes: ByteArray, sampleRate: Int, channels: Int, durationSeconds: Int): ByteArray {
+        require(sampleRate > 0 && channels in 1..2) { "Formato PCM no válido." }
+        require(durationSeconds in 1..600) { "Duración de audio no válida." }
+        val frameBytes = channels * 2
+        val maxBytes = Math.multiplyExact(
+            Math.multiplyExact(sampleRate.toLong(), durationSeconds.toLong()),
+            frameBytes.toLong()
+        )
+        val usableBytes = minOf(bytes.size.toLong(), maxBytes).toInt()
+        return bytes.copyOf(usableBytes - usableBytes % frameBytes)
     }
 }
