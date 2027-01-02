@@ -101,6 +101,14 @@ test("rechaza cuerpo JSON inválido y contenido no JSON", async () => {
     body: "{"
   }), env);
   assert.equal(invalidJson.status, 400);
+
+  const nullJson = await worker.fetch(request("/api/gemini", {
+    method: "POST",
+    headers: { authorization: "Bearer app-token", "content-type": "application/json" },
+    body: "null"
+  }), env);
+  assert.equal(nullJson.status, 400);
+  assert.deepEqual(await nullJson.json(), { error: "El cuerpo JSON debe ser un objeto." });
 });
 
 test("OpenAI devuelve 503 sin clave y no intenta llamar al proveedor", async () => {
