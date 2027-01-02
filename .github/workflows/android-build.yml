@@ -6,6 +6,7 @@ on:
       - version-1.8.0
       - feature/video-renderer-mvp
       - feature/ai-self-diagnostics
+      - feature/openai-provider-worker-1.8.6
   workflow_dispatch:
 
 permissions:
