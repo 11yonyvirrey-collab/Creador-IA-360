@@ -58,16 +58,27 @@ internal object CharacterDialogueParser {
                 dialogueSeenInScene = true
                 return@forEach
             }
-            if ((inDialogue || dialogueSeenInScene) && !actionPrefix.containsMatchIn(line)) {
-                val match = speakerLine.matchEntire(line) ?: return@forEach
-                val speaker = match.groupValues[1].trim()
-                val spokenText = match.groupValues[2].trim()
-                if (speaker.isNotEmpty() && spokenText.isNotEmpty()) {
-                    result += TimelineSegment(sceneIndex.coerceAtLeast(1), speaker, spokenText)
+            val isActionLine = actionPrefix.containsMatchIn(line)
+            // Once a dialogue block has been interrupted by action/narration, require
+            // another explicit DIÁLOGO heading before accepting more character lines.
+            // At the start of a scene, a clearly labelled speaker may follow a
+            // DESCRIPCIÓN block even when the heading was omitted by the script.
+            val allowImplicitSpeaker = !dialogueSeenInScene && insideScene
+            if ((inDialogue || allowImplicitSpeaker) && !isActionLine) {
+                val match = speakerLine.matchEntire(line)
+                if (match != null) {
+                    val speaker = match.groupValues[1].trim()
+                    val spokenText = match.groupValues[2].trim()
+                    if (speaker.isNotEmpty() && spokenText.isNotEmpty()) {
+                        result += TimelineSegment(sceneIndex.coerceAtLeast(1), speaker, spokenText)
+                        if (inDialogue) return@forEach
+                    }
+                    if (inDialogue) return@forEach
+                } else if (inDialogue) {
+                    return@forEach
                 }
-                return@forEach
             }
-            if (inDialogue && actionPrefix.containsMatchIn(line)) inDialogue = false
+            if (inDialogue && isActionLine) inDialogue = false
             if (!includeNarration || !insideScene || nonSpokenHeading.containsMatchIn(line)) return@forEach
             val spoken = line.replace(actionPrefix, "").trim()
             if (spoken.isNotBlank()) {
