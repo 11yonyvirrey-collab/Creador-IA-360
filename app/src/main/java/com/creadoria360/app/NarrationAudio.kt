@@ -308,7 +308,7 @@ internal object NarrationAudio {
                 val videoTime = if (videoDone) Long.MAX_VALUE else videoExtractor.sampleTime
                 val audioTime = if (audioDone) Long.MAX_VALUE else audioExtractor.sampleTime
                 val useVideo = videoTime <= audioTime
-                val extractor = if (useVideo) video else audio
+                val extractor = if (useVideo) videoExtractor else audioExtractor
                 val time = if (useVideo) videoTime else audioTime
                 if (time < 0) {
                     if (useVideo) videoDone = true else audioDone = true
