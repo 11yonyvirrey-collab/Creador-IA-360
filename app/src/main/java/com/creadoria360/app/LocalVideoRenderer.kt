@@ -26,8 +26,14 @@ internal object LocalVideoRenderer {
     fun render(output: File, title: String, script: String, durationSeconds: Int, sceneImages: List<Bitmap> = emptyList(), onProgress: (Int) -> Unit = {}) {
         require(durationSeconds in listOf(15, 30, 60)) { "Duración no compatible." }
         require(script.isNotBlank()) { "Primero prepara un guion." }
-        output.parentFile?.mkdirs()
+        val outputParent = output.absoluteFile.parentFile
+            ?: error("No se pudo determinar la carpeta de salida del MP4.")
+        check(outputParent.isDirectory || outputParent.mkdirs()) {
+            "No se pudo crear la carpeta de salida del MP4."
+        }
+        check(!output.exists()) { "El archivo de salida ya existe; se canceló para no sobrescribirlo." }
         val scenes = StoryboardSceneParser.parse(script)
+        check(scenes.isNotEmpty()) { "El guion no contiene escenas para renderizar." }
         val frameCount = durationSeconds * FPS
         val format = MediaFormat.createVideoFormat(MIME, WIDTH, HEIGHT).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfoCompat.COLOR_FORMAT_SURFACE)
@@ -106,7 +112,18 @@ internal object LocalVideoRenderer {
             encoder.signalEndOfInputStream()
             drain(true)
             check(muxerStarted) { "No se pudo iniciar la exportación MP4." }
+            // Finalize the MP4 container before reporting success or validating its bytes.
+            muxer!!.stop()
+            muxerStarted = false
+            check(output.isFile && output.length() > 0L) {
+                "El renderizador no produjo un archivo MP4 válido."
+            }
             onProgress(100)
+        } catch (error: Throwable) {
+            // This output path is reserved for this render attempt (existing files are rejected above).
+            // Never leave a truncated MP4 that could be mistaken for a completed export.
+            output.delete()
+            throw error
         } finally {
             runCatching { inputSurface?.release() }
             runCatching { encoder.stop() }
