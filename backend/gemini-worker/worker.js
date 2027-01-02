@@ -27,6 +27,9 @@ async function readPrompt(request) {
   } catch {
     return { error: reply({ error: "JSON inválido." }, 400) };
   }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return { error: reply({ error: "El cuerpo JSON debe ser un objeto." }, 400) };
+  }
   const prompt = typeof payload.prompt === "string" ? payload.prompt.trim() : "";
   if (!prompt) return { error: reply({ error: "La solicitud está vacía." }, 400) };
   if (prompt.length > MAX_PROMPT_CHARS) {
