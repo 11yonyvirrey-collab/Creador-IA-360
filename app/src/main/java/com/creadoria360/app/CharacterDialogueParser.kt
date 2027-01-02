@@ -71,7 +71,7 @@ internal object CharacterDialogueParser {
                     val spokenText = match.groupValues[2].trim()
                     if (speaker.isNotEmpty() && spokenText.isNotEmpty()) {
                         result += TimelineSegment(sceneIndex.coerceAtLeast(1), speaker, spokenText)
-                        if (inDialogue) return@forEach
+                        return@forEach
                     }
                     if (inDialogue) return@forEach
                 } else if (inDialogue) {
