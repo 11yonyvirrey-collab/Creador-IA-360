@@ -193,7 +193,7 @@ internal object NarrationAudio {
             setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16_384)
         }
         val encoder = MediaCodec.createEncoderByType("audio/mp4a-latm")
-        val muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        var muxer: MediaMuxer? = null
         var muxerStarted = false
         var track = -1
         var inputOffset = 0
@@ -202,6 +202,8 @@ internal object NarrationAudio {
         val info = MediaCodec.BufferInfo()
         val frameBytes = pcm.channels * 2
         try {
+            val outputMuxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = outputMuxer
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             encoder.start()
             while (!outputEnded) {
@@ -231,8 +233,8 @@ internal object NarrationAudio {
                 when {
                     outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         check(!muxerStarted) { "El formato AAC cambió inesperadamente." }
-                        track = muxer.addTrack(encoder.outputFormat)
-                        muxer.start()
+                        track = outputMuxer.addTrack(encoder.outputFormat)
+                        outputMuxer.start()
                         muxerStarted = true
                     }
                     outputIndex >= 0 -> {
@@ -242,7 +244,7 @@ internal object NarrationAudio {
                             check(muxerStarted) { "No se pudo iniciar el contenedor de audio." }
                             buffer!!.position(info.offset)
                             buffer.limit(info.offset + info.size)
-                            muxer.writeSampleData(track, buffer, info)
+                            outputMuxer.writeSampleData(track, buffer, info)
                         }
                         outputEnded = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                         encoder.releaseOutputBuffer(outputIndex, false)
@@ -250,10 +252,10 @@ internal object NarrationAudio {
                 }
             }
         } finally {
+            if (muxerStarted) runCatching { muxer?.stop() }
+            runCatching { muxer?.release() }
             runCatching { encoder.stop() }
-            encoder.release()
-            if (muxerStarted) runCatching { muxer.stop() }
-            muxer.release()
+            runCatching { encoder.release() }
         }
     }
 
