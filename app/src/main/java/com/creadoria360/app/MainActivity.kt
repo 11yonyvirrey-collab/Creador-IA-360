@@ -3522,6 +3522,7 @@ private fun DiagnosticsCenterScreen(context: Context) {
             Text("• Este diagnóstico revisa formatos JSON seleccionados; no sustituye pruebas completas ni analiza el hardware, la red o los permisos del sistema.", color = Color(0xFF8A4B00), fontSize = 12.sp)
         }
     }
+    AppSelfImprovementAssistant(context, prefs)
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
