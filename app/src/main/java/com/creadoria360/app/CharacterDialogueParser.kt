@@ -55,7 +55,7 @@ internal object CharacterDialogueParser {
                 inDialogue = true
                 return@forEach
             }
-            if (inDialogue) {
+            if (inDialogue && !actionPrefix.containsMatchIn(line)) {
                 val match = speakerLine.matchEntire(line) ?: return@forEach
                 val speaker = match.groupValues[1].trim()
                 val spokenText = match.groupValues[2].trim()
@@ -64,6 +64,7 @@ internal object CharacterDialogueParser {
                 }
                 return@forEach
             }
+            if (inDialogue && actionPrefix.containsMatchIn(line)) inDialogue = false
             if (!includeNarration || !insideScene || nonSpokenHeading.containsMatchIn(line)) return@forEach
             val spoken = line.replace(actionPrefix, "").trim()
             if (spoken.isNotBlank()) {
