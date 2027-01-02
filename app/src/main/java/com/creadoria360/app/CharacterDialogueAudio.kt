@@ -94,6 +94,21 @@ internal object CharacterDialogueAudio {
                     silenceFrames = silenceFrames
                 ).coerceAtMost(totalFrames)
                 val gapFrames = (scheduledStart - previousEndFrame).coerceAtLeast(0L)
+                val clipFrames = decoded.bytes.size.toLong() / frameSize
+                val framesToWrite = DialogueTimelineScheduler.framesWithinDuration(
+                    startFrame = scheduledStart,
+                    clipFrames = clipFrames,
+                    totalFrames = totalFrames
+                )
+                // Check the complete prospective allocation before appending silence or PCM.
+                // This prevents a long silent lead-in or clip from exhausting memory before
+                // the post-write guard can run.
+                val resultingFrames = Math.addExact(scheduledStart, framesToWrite)
+                val resultingBytes = Math.multiplyExact(resultingFrames, frameSize)
+                require(resultingBytes <= 100_000_000L) {
+                    "Las voces superan el límite de audio temporal."
+                }
+
                 var remainingSilenceBytes = Math.multiplyExact(gapFrames, frameSize)
                 val silence = ByteArray(64 * 1024)
                 while (remainingSilenceBytes > 0L) {
@@ -102,12 +117,6 @@ internal object CharacterDialogueAudio {
                     remainingSilenceBytes -= count
                 }
 
-                val clipFrames = decoded.bytes.size.toLong() / frameSize
-                val framesToWrite = DialogueTimelineScheduler.framesWithinDuration(
-                    startFrame = scheduledStart,
-                    clipFrames = clipFrames,
-                    totalFrames = totalFrames
-                )
                 val bytesToWrite = Math.multiplyExact(framesToWrite, frameSize).toInt()
                 if (bytesToWrite > 0) pcm.write(decoded.bytes, 0, bytesToWrite)
                 require(pcm.size() <= 100_000_000) { "Las voces superan el límite de audio temporal." }
