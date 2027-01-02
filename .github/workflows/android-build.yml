@@ -192,10 +192,18 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
+      - name: Read app version for release artifact
+        id: app_version
+        run: |
+          set -euo pipefail
+          VERSION_NAME="$(awk -F'"' '/versionName =/{print $2; exit}' app/build.gradle.kts)"
+          test -n "$VERSION_NAME"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+
       - name: Upload signed release APK
         if: ${{ hashFiles('app/build/outputs/apk/release/*.apk') != '' }}
         uses: actions/upload-artifact@v4
         with:
-          name: Creador-IA-360-v1.8.2-release-signed
+          name: Creador-IA-360-v${{ steps.app_version.outputs.version_name }}-release-signed
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
