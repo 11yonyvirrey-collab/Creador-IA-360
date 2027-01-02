@@ -106,12 +106,38 @@ internal object NarrationAudio {
     }
 
     fun muxVideoWithNarration(videoFile: File, wavFile: File, outputFile: File, durationSeconds: Int) {
-        val decoded = readPcmWav(wavFile)
-        val pcm = decoded.copy(bytes = PcmAudioDuration.trim(decoded.bytes, decoded.sampleRate, decoded.channels, durationSeconds))
+        require(videoFile.isFile && videoFile.length() > 0L) {
+            "No se encontró el MP4 de video que se va a combinar con el audio."
+        }
+        require(wavFile.isFile && wavFile.length() > 44L) {
+            "No se encontró la pista WAV de narración."
+        }
+        check(!outputFile.exists()) {
+            "El archivo de salida de audio y video ya existe; se canceló para no sobrescribirlo."
+        }
         val encodedAudio = File(outputFile.parentFile, outputFile.nameWithoutExtension + "-voice.m4a")
         try {
+            val decoded = readPcmWav(wavFile)
+            val pcm = decoded.copy(
+                bytes = PcmAudioDuration.trim(
+                    decoded.bytes,
+                    decoded.sampleRate,
+                    decoded.channels,
+                    durationSeconds
+                )
+            )
             encodeAac(pcm, encodedAudio)
+            check(encodedAudio.isFile && encodedAudio.length() > 0L) {
+                "El codificador AAC no produjo una pista de audio."
+            }
             muxTracks(videoFile, encodedAudio, outputFile)
+            check(outputFile.isFile && outputFile.length() > 0L) {
+                "No se pudo finalizar el MP4 con audio."
+            }
+        } catch (error: Throwable) {
+            // Never leave a partial muxed file that could be mistaken for a completed export.
+            outputFile.delete()
+            throw error
         } finally {
             encodedAudio.delete()
         }
