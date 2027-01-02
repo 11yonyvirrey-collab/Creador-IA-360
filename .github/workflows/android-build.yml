@@ -181,7 +181,7 @@ jobs:
             echo "Verifying $APK"
             VERIFY_OUTPUT="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
             printf '%s\\n' "$VERIFY_OUTPUT"
-            ACTUAL_CERT_SHA256="$(printf '%s\\n' "$VERIFY_OUTPUT" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print toupper($2); exit}')"
+            ACTUAL_CERT_SHA256="$(printf '%s\\n' "$VERIFY_OUTPUT" | awk '/certificate SHA-256 digest:/{print toupper($NF); exit}')"
             test "$ACTUAL_CERT_SHA256" = "$EXPECTED_CERT_SHA256"
           done
 
