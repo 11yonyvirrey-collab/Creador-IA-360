@@ -72,7 +72,7 @@ test("Gemini route remains available and keeps its response contract", async () 
     assert.equal(response.status, 200);
     const data = await response.json();
     assert.equal(data.text, "Respuesta Gemini de prueba");
-    assert.match(calledUrl, /generativelanguage\\.googleapis\\.com/);
+    assert.match(calledUrl, /generativelanguage\.googleapis\.com/);
   } finally {
     globalThis.fetch = originalFetch;
   }
