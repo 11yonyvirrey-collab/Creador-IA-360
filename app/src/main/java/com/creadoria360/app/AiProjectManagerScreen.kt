@@ -48,6 +48,10 @@ private fun managerProjectSummary(context: Context): String {
     val prefs = context.getSharedPreferences("creador_ia_360_project", Context.MODE_PRIVATE)
     val saved = runCatching { JSONArray(prefs.getString("saved_projects_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
     val productions = runCatching { JSONArray(prefs.getString("cine_productions_library_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
+    val characterCanon = prefs.getString("cine_characters", "").orEmpty()
+    val masterBible = prefs.getString("cine_master_bible_v1", "").orEmpty()
+    val continuityNotes = prefs.getString("cine_continuity_notes_v1", "").orEmpty()
+    val continuityRecords = runCatching { JSONArray(prefs.getString("production_continuity_records_v1", "[]") ?: "[]") }.getOrDefault(JSONArray())
     val modules = listOf(
         "Guiones y producción" to "production_scripts_v1",
         "Storyboard y planos" to "production_storyboard_shots_v1",
@@ -83,6 +87,25 @@ private fun managerProjectSummary(context: Context): String {
                 .append(" | premisa: ").append(data.optString("premise").take(250))
                 .append('\n')
         }
+        append("\nCANON Y PERSONAJES DEL PROYECTO DE CINE ACTUAL:\n")
+        append("Proyecto: ").append(prefs.getString("cine_title", "").orEmpty().ifBlank { "Sin título" }).append("\n")
+        append("Personajes / descripciones:\n")
+        append(if (characterCanon.isBlank()) "Sin ficha general guardada.\n" else characterCanon.take(1800) + "\n")
+        append("Biblia maestra:\n")
+        append(if (masterBible.isBlank()) "Sin biblia maestra guardada.\n" else masterBible.take(1800) + "\n")
+        append("Notas generales de continuidad:\n")
+        append(if (continuityNotes.isBlank()) "Sin notas generales guardadas.\n" else continuityNotes.take(900) + "\n")
+        append("REGISTROS ESTRUCTURADOS DE CONTINUIDAD (").append(continuityRecords.length()).append("):\n")
+        for (i in 0 until minOf(continuityRecords.length(), 25)) {
+            val record = continuityRecords.optJSONObject(i) ?: continue
+            append("- ").append(record.optString("type", "Referencia")).append(": ").append(record.optString("name", "Sin nombre"))
+                .append(" | proyecto: ").append(record.optString("project", "Sin asignar"))
+                .append(" | episodio/escena: ").append(record.optString("episodeScene", "POR DEFINIR"))
+                .append(" | apariencia: ").append(record.optString("appearance").take(140))
+                .append(" | voz: ").append(record.optString("voice").take(140))
+                .append(" | continuidad: ").append(record.optString("notes").take(180)).append("\n")
+        }
+        if (continuityRecords.length() > 25) append("Hay ").append(continuityRecords.length() - 25).append(" registros adicionales no incluidos.\n")
         append("\nESTADO DE OTROS MÓDULOS DE LA APP (conteos locales):\n")
         modules.forEach { (label, key) ->
             append("- ").append(label).append(": ").append(managerArrayCount(prefs, key)).append('\n')
