@@ -97,12 +97,13 @@ internal fun VideoExportScreen(context: Context) {
                             val dialogueLines = CharacterDialogueParser.parse(script)
                             val spokenNarration = CharacterDialogueAudio.narrationText(script)
                             val hasNarration = includeNarration && spokenNarration.isNotBlank()
+                            val hasSeparateNarration = hasNarration && dialogueLines.isEmpty()
                             if ((hasNarration || dialogueLines.isNotEmpty()) && SupertonicModelManager.isInstalled(context)) {
                                 neuralSession = runCatching {
                                     SupertonicVoiceSession(SupertonicModelManager.modelDirectory(context))
                                 }.getOrNull()
                             }
-                            if (hasNarration) {
+                            if (hasSeparateNarration) {
                                 NarrationAudio.createNarration(
                                     context = context,
                                     text = spokenNarration,
@@ -112,7 +113,14 @@ internal fun VideoExportScreen(context: Context) {
                                 )
                             }
                             if (dialogueLines.isNotEmpty()) {
-                                CharacterDialogueAudio.createDialogueTrack(context, script, dialogue, seconds, neuralSession)
+                                CharacterDialogueAudio.createDialogueTrack(
+                                    context = context,
+                                    script = script,
+                                    output = dialogue,
+                                    durationSeconds = seconds,
+                                    neuralSession = neuralSession,
+                                    includeNarration = hasNarration
+                                )
                             }
                             val selectedMusic = musicUri
                             val finalVideo = if (includeNarration || dialogueLines.isNotEmpty() || selectedMusic != null) {
@@ -124,7 +132,7 @@ internal fun VideoExportScreen(context: Context) {
                                     CharacterDialogueAudio.createSilenceTrack(music, seconds)
                                 }
                                 val audioToMux = BackgroundMusicMixer.mixToWav(
-                                    narrationWav = if (hasNarration && wav.isFile) wav else null,
+                                    narrationWav = if (hasSeparateNarration && wav.isFile) wav else null,
                                     musicWav = music,
                                     outputWav = mixed,
                                     musicVolume = if (selectedMusic == null) 0f else musicVolume,
@@ -186,7 +194,7 @@ internal fun VideoExportScreen(context: Context) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Narración local en español")
-                Text("Lee la narración y genera por separado las intervenciones de cada personaje, con variaciones de tono locales. No necesita micrófono ni conexión a una API. La disponibilidad depende de que el dispositivo tenga datos de voz en español.")
+                Text("Genera voces locales en español. Cuando hay diálogos, la narración y los personajes se ordenan en una sola pista para que no hablen simultáneamente. No necesita micrófono ni conexión a una API.")
                 Row {
                     Checkbox(checked = narrationEnabled, onCheckedChange = { narrationEnabled = it }, enabled = !working && script.isNotBlank())
                     Text("Añadir narración del guion al MP4", modifier = Modifier.padding(top = 12.dp))
@@ -194,7 +202,7 @@ internal fun VideoExportScreen(context: Context) {
                 if (script.isBlank()) {
                     Text("Primero prepara y guarda un guion en Crear.")
                 } else if (narrationEnabled) {
-                    Text("La narración y los diálogos detectados se sintetizarán durante la exportación. Cada personaje tendrá una variación de tono; la voz base depende del motor español instalado.")
+                    Text("La narración y los diálogos detectados se sintetizan en el orden del guion, sin superponer intervenciones. Cada personaje conserva su asignación de voz durante la exportación.")
                 } else {
                     Text("La exportación se realizará sin voz.")
                 }
