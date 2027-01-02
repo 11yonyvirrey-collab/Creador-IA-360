@@ -40,6 +40,7 @@ internal object CharacterDialogueParser {
         val result = mutableListOf<TimelineSegment>()
         var sceneIndex = 0
         var inDialogue = false
+        var dialogueSeenInScene = false
         var insideScene = false
 
         script.lineSequence().map(String::trim).forEach { line ->
@@ -47,15 +48,17 @@ internal object CharacterDialogueParser {
             if (sceneHeading.matches(line)) {
                 sceneIndex++
                 inDialogue = false
+                dialogueSeenInScene = false
                 insideScene = true
                 return@forEach
             }
             if (dialogueHeading.matches(line)) {
                 if (sceneIndex == 0) sceneIndex = 1
                 inDialogue = true
+                dialogueSeenInScene = true
                 return@forEach
             }
-            if (inDialogue && !actionPrefix.containsMatchIn(line)) {
+            if ((inDialogue || dialogueSeenInScene) && !actionPrefix.containsMatchIn(line)) {
                 val match = speakerLine.matchEntire(line) ?: return@forEach
                 val speaker = match.groupValues[1].trim()
                 val spokenText = match.groupValues[2].trim()
