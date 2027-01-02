@@ -604,7 +604,7 @@ private fun AiTeamScreen(context: Context) {
                     }
                 }
             }
-            Text("Automático: intenta Gemini; si falla, usa plantillas locales. OpenAI requiere una ruta de backend compatible adicional y puede generar costos. Local: sin Internet.", fontSize = 12.sp, color = Color.Gray)
+            Text("Automático: intenta Gemini; si falla, usa plantillas locales. Para usar ChatGPT, selecciona OpenAI; requiere OPENAI_API_KEY en el Worker y puede generar costos. Local: sin Internet.", fontSize = 12.sp, color = Color.Gray)
             Text("Dirección HTTPS del backend IA", fontWeight = FontWeight.SemiBold)
             OutlinedTextField(value = backendUrl, onValueChange = {
                 backendUrl = it
@@ -684,7 +684,7 @@ private fun AiTeamScreen(context: Context) {
             Text("Estado real de las integraciones", fontWeight = FontWeight.Bold)
             Text("• Gemini: requiere backend HTTPS y GEMINI_API_KEY configurada en el servidor.", fontSize = 13.sp)
             Text("• Local: plantillas y reglas sencillas; no es un modelo generativo.", fontSize = 13.sp)
-            Text("• ChatGPT/OpenAI: opción reservada para un backend compatible adicional; no está habilitada en el Worker Gemini incluido. El uso de API puede tener costo.", fontSize = 13.sp)
+            Text("• ChatGPT/OpenAI: disponible mediante /api/openai en el Worker actualizado cuando OPENAI_API_KEY está configurada como secreto. El uso de API puede generar cargos.", fontSize = 13.sp)
             Text("• Automático utiliza Gemini; si no responde, cambia a ayuda local básica.", fontSize = 13.sp)
             Text("No se activan servicios de pago ni se publican contenidos automáticamente.", color = Color(0xFF8A4B00), fontSize = 12.sp)
         }
