@@ -132,25 +132,24 @@ internal fun VideoExportScreen(context: Context) {
                                 )
                             }
                             val selectedMusic = musicUri
-                            val finalVideo = if (includeNarration || dialogueLines.isNotEmpty() || selectedMusic != null) {
-                                if (selectedMusic != null) {
-                                    context.contentResolver.openInputStream(selectedMusic)?.use { input ->
-                                        music.outputStream().use { output -> input.copyTo(output) }
-                                    } ?: error("No se pudo leer el archivo de música.")
-                                } else {
-                                    CharacterDialogueAudio.createSilenceTrack(music, seconds)
-                                }
-                                val audioToMux = BackgroundMusicMixer.mixToWav(
-                                    narrationWav = if (hasSeparateNarration && wav.isFile) wav else null,
-                                    musicWav = music,
-                                    outputWav = mixed,
-                                    musicVolume = if (selectedMusic == null) 0f else musicVolume,
-                                    durationSeconds = seconds,
-                                    dialogueWav = if (dialogue.isFile) dialogue else null
-                                )
-                                NarrationAudio.muxVideoWithNarration(temp, audioToMux, narrated, seconds)
-                                narrated
-                            } else temp
+                            val automaticMood = if (selectedMusic == null) {
+                                AutomaticBackgroundMusic.generate(music, seconds, title + "\\n" + script)
+                            } else {
+                                context.contentResolver.openInputStream(selectedMusic)?.use { input ->
+                                    music.outputStream().use { output -> input.copyTo(output) }
+                                } ?: error("No se pudo leer el archivo de música.")
+                                null
+                            }
+                            val audioToMux = BackgroundMusicMixer.mixToWav(
+                                narrationWav = if (hasSeparateNarration && wav.isFile) wav else null,
+                                musicWav = music,
+                                outputWav = mixed,
+                                musicVolume = musicVolume,
+                                durationSeconds = seconds,
+                                dialogueWav = if (dialogue.isFile) dialogue else null
+                            )
+                            NarrationAudio.muxVideoWithNarration(temp, audioToMux, narrated, seconds)
+                            val finalVideo = narrated
                             context.contentResolver.openOutputStream(uri)?.use { output ->
                                 finalVideo.inputStream().use { it.copyTo(output) }
                             } ?: error("No se pudo abrir el archivo de destino.")
