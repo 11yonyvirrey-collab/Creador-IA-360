@@ -2,6 +2,16 @@ package com.creadoria360.app
 
 import kotlin.random.Random
 
+internal object ProductionCharacterProfiles {
+    fun forProject(profiles: List<ProductionCharacterProfile>, projectName: String): List<ProductionCharacterProfile> {
+        val requested = projectName.trim()
+        if (requested.isBlank()) return emptyList()
+        return profiles.filter {
+            it.project.isNotBlank() && it.project.trim().equals(requested, ignoreCase = true) && it.name.isNotBlank()
+        }.distinctBy { it.name.trim().lowercase(java.util.Locale.ROOT) }
+    }
+}
+
 /** Generador local de borradores narrativos variados; no se presenta como un LLM. */
 internal object LocalScriptGenerator {
     fun generate(
@@ -11,7 +21,8 @@ internal object LocalScriptGenerator {
         duration: String,
         voice: Boolean,
         productionContext: String = "",
-        seed: Long = System.nanoTime()
+        seed: Long = System.nanoTime(),
+        characterProfiles: List<ProductionCharacterProfile> = emptyList()
     ): String {
         val random = Random(seed)
         val topic = idea.trim().ifBlank { "una aventura inesperada" }
@@ -38,7 +49,10 @@ internal object LocalScriptGenerator {
                 "una revelación que cambia sus prioridades", "una decisión que pone a prueba su amistad"
             )
         }
-        val names = listOf("Mario La Mireya", "Mamá Luchó", "El Tijuanado")
+        val savedProfiles = ProductionCharacterProfiles.forProject(characterProfiles, title)
+        val names = savedProfiles.map { it.name }.ifEmpty {
+            listOf("Mario La Mireya", "Mamá Luchó", "El Tijuanado")
+        }
         val sceneOpeners = listOf(
             "Al comenzar, el grupo descubre que debe afrontar ${theme.setup}.",
             "La situación cambia cuando aparece ${theme.conflict}.",
@@ -68,10 +82,21 @@ internal object LocalScriptGenerator {
             )
         )
         val scenes = (0..3).map { index ->
-            val lines = dialoguePools[index].map { pool -> pool[random.nextInt(pool.size)] }
-            val order = when (index % 2) {
-                0 -> listOf(0, 1, 2)
-                else -> listOf(1, 2, 0)
+            val lines = if (savedProfiles.isEmpty()) {
+                dialoguePools[index].map { pool -> pool[random.nextInt(pool.size)] }
+            } else {
+                names.indices.map { character ->
+                    val pool = dialoguePools[index][character % 3]
+                    pool[random.nextInt(pool.size)]
+                }
+            }
+            val order = if (savedProfiles.isEmpty()) {
+                when (index % 2) {
+                    0 -> listOf(0, 1, 2)
+                    else -> listOf(1, 2, 0)
+                }
+            } else {
+                names.indices.map { (it + index) % names.size }
             }
             buildString {
                 append("ESCENA ${index + 1} — ${listOf("EL OBJETIVO", "LA COMPLICACIÓN", "EL GIRO", "LA RESOLUCIÓN")[index]}\n")
@@ -85,6 +110,16 @@ internal object LocalScriptGenerator {
             append("IDEA: $topic\n")
             append("ENFOQUE: ${theme.label}\n")
             append("PERSONAJES: ${names.joinToString(", ")}\n")
+            if (savedProfiles.isNotEmpty()) {
+                append("FICHAS DE REPARTO APLICADAS (proyecto: ${title.trim()}):\n")
+                savedProfiles.forEach { profile ->
+                    append("- ${profile.name}")
+                    profile.appearance.takeIf { it.isNotBlank() }?.let { append("; apariencia: $it") }
+                    profile.voice.takeIf { it.isNotBlank() }?.let { append("; voz: $it") }
+                    profile.notes.takeIf { it.isNotBlank() }?.let { append("; notas: $it") }
+                    append('\n')
+                }
+            }
             append("ESTILO VISUAL: $style\n")
             append("DURACIÓN OBJETIVO: $duration\n")
             append("VOZ: ${if (voice) "Español mexicano" else "Sin voz"}\n\n")
@@ -92,7 +127,11 @@ internal object LocalScriptGenerator {
             if (productionContext.isNotBlank()) {
                 append("\n\nREFERENCIA DE CONTINUIDAD (consulta manual):\n")
                 append(productionContext.take(8_000))
-                append("\n\nNOTA: el generador local no interpreta ni aplica automáticamente la Biblia; usa esta referencia para revisar y corregir el borrador. Configura un motor IA remoto para generación contextual.")
+                if (savedProfiles.isNotEmpty()) {
+                    append("\n\nNOTA: el generador local aplicó los nombres y rasgos de las fichas de reparto de este proyecto. La Biblia narrativa y las demás notas se mantienen como referencia manual; el generador local no interpreta automáticamente todo el canon. Configura un motor IA remoto para generación contextual.")
+                } else {
+                    append("\n\nNOTA: el generador local no interpreta ni aplica automáticamente la Biblia; usa esta referencia para revisar y corregir el borrador. Configura un motor IA remoto para generación contextual.")
+                }
             } else {
                 append("\n\nNOTA: Borrador creativo local con variaciones. Para diálogos más específicos y complejos, configura un motor IA remoto.")
             }

@@ -4,7 +4,41 @@ import android.content.Context
 import org.json.JSONArray
 
 /** Read-only bridge from Cine IA Studio to the main script generator. */
+internal data class ProductionCharacterProfile(
+    val project: String,
+    val name: String,
+    val appearance: String = "",
+    val voice: String = "",
+    val notes: String = ""
+)
+
+/** Read-only bridge from Cine IA Studio to the main script generator. */
 internal object CineProductionContext {
+    fun readCharacterProfiles(context: Context, projectName: String): List<ProductionCharacterProfile> {
+        val requestedTitle = projectName.trim()
+        if (requestedTitle.isBlank()) return emptyList()
+        val prefs = context.getSharedPreferences("creador_ia_360_project", Context.MODE_PRIVATE)
+        val cineTitle = prefs.getString("cine_title", "")?.trim().orEmpty()
+        if (cineTitle.isNotBlank() && !cineTitle.equals(requestedTitle, ignoreCase = true)) {
+            return emptyList()
+        }
+        return runCatching {
+            val array = JSONArray(prefs.getString("production_continuity_records_v1", "[]") ?: "[]")
+            buildList {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val owner = item.optString("project").trim()
+                    if (owner.isBlank() || !owner.equals(requestedTitle, ignoreCase = true)) continue
+                    if (!item.optString("type").trim().equals("Personaje", ignoreCase = true)) continue
+                    val name = item.optString("name").trim()
+                    if (name.isBlank()) continue
+                    add(ProductionCharacterProfile(owner, name, item.optString("appearance").trim(),
+                        item.optString("voice").trim(), item.optString("notes").trim()))
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
     fun read(context: Context, projectName: String): String {
         val prefs = context.getSharedPreferences("creador_ia_360_project", Context.MODE_PRIVATE)
         val cineTitle = prefs.getString("cine_title", "")?.trim().orEmpty()

@@ -352,6 +352,7 @@ fun VideoCreatorApp() {
                                     BackendTokenStore.getOrMigrate(context, prefs)
                                 }.getOrDefault("")
                                 val productionContext = CineProductionContext.read(context, projectName)
+                                val characterProfiles = CineProductionContext.readCharacterProfiles(context, projectName)
                                 val remote = if (backendUrl.isNotBlank() && selectedEngine != AiEngine.LOCAL) {
                                     runCatching {
                                         AiOrchestrator.execute(
@@ -371,10 +372,13 @@ fun VideoCreatorApp() {
                                     style = style,
                                     duration = duration,
                                     voice = voice,
-                                    productionContext = productionContext
+                                    productionContext = productionContext,
+                                    characterProfiles = characterProfiles
                                 )
                                 status = if (remote != null) {
                                     "Guion generado con ${remote.result.engine.label}. Revisa y guarda tu proyecto."
+                                } else if (characterProfiles.isNotEmpty()) {
+                                    "Borrador local creado con el reparto y los rasgos guardados de este proyecto. Revisa manualmente la Biblia narrativa y guarda tu proyecto."
                                 } else {
                                     "Borrador local creado. Revisa manualmente la referencia de continuidad; para aplicarla automáticamente, configura un motor IA remoto en Equipo IA. Guarda tu proyecto."
                                 }
