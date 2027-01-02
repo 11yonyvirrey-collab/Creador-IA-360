@@ -260,28 +260,34 @@ internal object NarrationAudio {
     }
 
     private fun muxTracks(videoFile: File, audioFile: File, outputFile: File) {
-        val video = MediaExtractor()
-        val audio = MediaExtractor()
-        val muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        var video: MediaExtractor? = null
+        var audio: MediaExtractor? = null
+        var muxer: MediaMuxer? = null
         var started = false
         try {
-            video.setDataSource(videoFile.absolutePath)
-            audio.setDataSource(audioFile.absolutePath)
-            val videoTrack = (0 until video.trackCount).firstOrNull {
-                video.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+            val videoExtractor = MediaExtractor().also { video = it }
+            val audioExtractor = MediaExtractor().also { audio = it }
+            val outputMuxer = MediaMuxer(
+                outputFile.absolutePath,
+                MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
+            ).also { muxer = it }
+            videoExtractor.setDataSource(videoFile.absolutePath)
+            audioExtractor.setDataSource(audioFile.absolutePath)
+            val videoTrack = (0 until videoExtractor.trackCount).firstOrNull {
+                videoExtractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
             } ?: error("El MP4 temporal no contiene una pista de video.")
-            val audioTrack = (0 until audio.trackCount).firstOrNull {
-                audio.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == "audio/mp4a-latm"
+            val audioTrack = (0 until audioExtractor.trackCount).firstOrNull {
+                audioExtractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == "audio/mp4a-latm"
             } ?: error("No se pudo crear la pista AAC de narración.")
-            val videoFormat = video.getTrackFormat(videoTrack)
+            val videoFormat = videoExtractor.getTrackFormat(videoTrack)
             // Encoded video formats may expose KEY_DURATION as zero or an estimate.
             // Using that value to trim audio can silently discard the entire soundtrack.
             // Both audio sources are already prepared for the selected video duration.
-            video.selectTrack(videoTrack)
-            audio.selectTrack(audioTrack)
-            val outVideoTrack = muxer.addTrack(videoFormat)
-            val outAudioTrack = muxer.addTrack(audio.getTrackFormat(audioTrack))
-            muxer.start()
+            videoExtractor.selectTrack(videoTrack)
+            audioExtractor.selectTrack(audioTrack)
+            val outVideoTrack = outputMuxer.addTrack(videoFormat)
+            val outAudioTrack = outputMuxer.addTrack(audioExtractor.getTrackFormat(audioTrack))
+            outputMuxer.start()
             started = true
             // KEY_MAX_INPUT_SIZE is a useful baseline on API 26–27. On API 28+
             // MediaExtractor exposes the exact pending sample size, so grow buffers
@@ -293,14 +299,14 @@ internal object NarrationAudio {
                 return ByteBuffer.allocate(maxOf(1 shl 20, hintedSize))
             }
             var videoBuffer = initialSampleBuffer(videoFormat)
-            var audioBuffer = initialSampleBuffer(audio.getTrackFormat(audioTrack))
+            var audioBuffer = initialSampleBuffer(audioExtractor.getTrackFormat(audioTrack))
             val videoInfo = MediaCodec.BufferInfo()
             val audioInfo = MediaCodec.BufferInfo()
             var videoDone = false
             var audioDone = false
             while (!videoDone || !audioDone) {
-                val videoTime = if (videoDone) Long.MAX_VALUE else video.sampleTime
-                val audioTime = if (audioDone) Long.MAX_VALUE else audio.sampleTime
+                val videoTime = if (videoDone) Long.MAX_VALUE else videoExtractor.sampleTime
+                val audioTime = if (audioDone) Long.MAX_VALUE else audioExtractor.sampleTime
                 val useVideo = videoTime <= audioTime
                 val extractor = if (useVideo) video else audio
                 val time = if (useVideo) videoTime else audioTime
@@ -327,14 +333,14 @@ internal object NarrationAudio {
                 }
                 val info = if (useVideo) videoInfo else audioInfo
                 info.set(0, size, time, extractor.sampleFlags)
-                muxer.writeSampleData(if (useVideo) outVideoTrack else outAudioTrack, buffer, info)
+                outputMuxer.writeSampleData(if (useVideo) outVideoTrack else outAudioTrack, buffer, info)
                 extractor.advance()
             }
         } finally {
-            if (started) runCatching { muxer.stop() }
-            muxer.release()
-            video.release()
-            audio.release()
+            if (started) runCatching { muxer?.stop() }
+            runCatching { muxer?.release() }
+            runCatching { video?.release() }
+            runCatching { audio?.release() }
         }
     }
 }
