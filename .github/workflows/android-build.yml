@@ -5,6 +5,7 @@ on:
     branches:
       - version-1.7.0
       - feature/directora-ia-360
+      - feature/openai-provider-worker
   workflow_dispatch:
 
 permissions:
