@@ -224,7 +224,7 @@ internal fun VideoExportScreen(context: Context) {
                     onClick = { musicPicker.launch(arrayOf("audio/wav", "audio/x-wav", "audio/*")) },
                     enabled = !working,
                     modifier = Modifier.fillMaxWidth()
-                ) { Text(if (musicUri == null) "🎵 Elegir otra música (opcional)" else "Cambiar música") }
+                ) { Text(if (musicUri == null) "🎵 Elegir otra música (opcional)" else "Cambiar música elegida") }
                 if (musicUri == null) {
                     Text("🎼 Música automática activada. Se adapta al tema del video.")
                 } else {
@@ -243,7 +243,8 @@ internal fun VideoExportScreen(context: Context) {
                         enabled = !working,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Volver a música automática") }
-                }            }
+                }
+            }
         }
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
