@@ -54,7 +54,7 @@ internal object CharacterDialogueAudio {
         // Each segment is synthesized and appended before the next one starts.
         // Narration and character dialogue therefore share one non-overlapping timeline.
         val speakerVoiceIndices = segments.mapNotNull { it.speaker }.distinct().sorted()
-            .mapIndexed { index, speaker -> speaker to index }.toMap()
+            .mapIndexed { index, speaker -> speaker to (index + 1) }.toMap()
         val pcm = ByteArrayOutputStream()
         val sceneCount = StoryboardSceneParser.parse(script).size.coerceAtLeast(1)
         var sampleRate = 0
