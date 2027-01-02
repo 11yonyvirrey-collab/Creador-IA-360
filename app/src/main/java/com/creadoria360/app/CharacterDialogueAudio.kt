@@ -39,13 +39,21 @@ internal object CharacterDialogueAudio {
         }
     }.trim()
 
-    suspend fun createDialogueTrack(context: Context, script: String, output: File, durationSeconds: Int, neuralSession: SupertonicVoiceSession? = null) {
+    suspend fun createDialogueTrack(
+        context: Context,
+        script: String,
+        output: File,
+        durationSeconds: Int,
+        neuralSession: SupertonicVoiceSession? = null,
+        includeNarration: Boolean = false
+    ) {
         require(durationSeconds in 1..600) { "La duración del video no es válida." }
-        val lines = CharacterDialogueParser.parse(script)
-        require(lines.isNotEmpty()) { "El guion no contiene líneas de diálogo reconocibles." }
-        // Assign one stable local voice slot per character for the whole export.
-        // If the device has fewer voices than characters, slots are reused safely.
-        val speakerVoiceIndices = lines.map { it.speaker }.distinct().sorted()
+        val segments = CharacterDialogueParser.parseTimeline(script, includeNarration)
+        require(segments.isNotEmpty()) { "El guion no contiene intervenciones de voz reconocibles." }
+
+        // Each segment is synthesized and appended before the next one starts.
+        // Narration and character dialogue therefore share one non-overlapping timeline.
+        val speakerVoiceIndices = segments.mapNotNull { it.speaker }.distinct().sorted()
             .mapIndexed { index, speaker -> speaker to index }.toMap()
         val pcm = ByteArrayOutputStream()
         val sceneCount = StoryboardSceneParser.parse(script).size.coerceAtLeast(1)
@@ -53,13 +61,14 @@ internal object CharacterDialogueAudio {
         var channels = 0
         var lastSceneIndex = -1
         val silenceMs = 180
-        lines.forEachIndexed { index, line ->
+
+        segments.forEachIndexed { index, segment ->
             val temp = File(output.parentFile, output.nameWithoutExtension + "-line-$index.wav")
             try {
-                val voiceIndex = speakerVoiceIndices[line.speaker] ?: 0
+                val voiceIndex = segment.speaker?.let { speakerVoiceIndices[it] } ?: 0
                 NarrationAudio.createNarration(
                     context = context,
-                    text = line.text,
+                    text = segment.text,
                     wavFile = temp,
                     pitch = 1.0f,
                     voiceIndex = voiceIndex,
@@ -70,8 +79,8 @@ internal object CharacterDialogueAudio {
                 if (sampleRate == 0) {
                     sampleRate = decoded.sampleRate
                     channels = decoded.channels
-                    if (line.sceneIndex > 1) {
-                        val sceneStartFrame = sampleRate.toLong() * durationSeconds * (line.sceneIndex - 1) / sceneCount
+                    if (segment.sceneIndex > 1) {
+                        val sceneStartFrame = sampleRate.toLong() * durationSeconds * (segment.sceneIndex - 1) / sceneCount
                         var remaining = sceneStartFrame * channels * 2L
                         val silence = ByteArray(64 * 1024)
                         while (remaining > 0L) {
@@ -84,8 +93,8 @@ internal object CharacterDialogueAudio {
                     if (sampleRate != decoded.sampleRate || channels != decoded.channels) {
                         decoded = adaptWav(decoded, sampleRate, channels)
                     }
-                    if (lastSceneIndex != line.sceneIndex) {
-                        val sceneStartFrame = (sampleRate.toLong() * durationSeconds * (line.sceneIndex - 1) / sceneCount)
+                    if (lastSceneIndex != segment.sceneIndex) {
+                        val sceneStartFrame = sampleRate.toLong() * durationSeconds * (segment.sceneIndex - 1) / sceneCount
                         val sceneStartBytes = sceneStartFrame * channels * 2L
                         val gapBytes = (sceneStartBytes - pcm.size()).coerceAtLeast(0L)
                         if (gapBytes > 0L) {
@@ -97,17 +106,15 @@ internal object CharacterDialogueAudio {
                                 remaining -= count
                             }
                         } else {
-                            val silenceBytes = sampleRate * channels * 2 * silenceMs / 1000
-                            pcm.write(ByteArray(silenceBytes))
+                            pcm.write(ByteArray(sampleRate * channels * 2 * silenceMs / 1000))
                         }
                     } else {
-                        val silenceBytes = sampleRate * channels * 2 * silenceMs / 1000
-                        pcm.write(ByteArray(silenceBytes))
+                        pcm.write(ByteArray(sampleRate * channels * 2 * silenceMs / 1000))
                     }
                 }
-                lastSceneIndex = line.sceneIndex
+                lastSceneIndex = segment.sceneIndex
                 pcm.write(decoded.bytes)
-                require(pcm.size() <= 100_000_000) { "Los diálogos superan el límite de audio temporal." }
+                require(pcm.size() <= 100_000_000) { "Las voces superan el límite de audio temporal." }
             } finally {
                 temp.delete()
             }
