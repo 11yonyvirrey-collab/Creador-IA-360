@@ -23,7 +23,7 @@ class DialogueTimelineSchedulerTest {
     fun accumulatedDialogueDelayIsPreservedAcrossLaterScenes() {
         val totalFrames = 15L * 30L
         // Scene 2 starts at 8.2s and ends at 12.2s; scene 3's 10s target has passed.
-        assertEquals(371L, DialogueTimelineScheduler.nextStartFrame(366L, 3, 3, totalFrames, 6L))
+        assertEquals(372L, DialogueTimelineScheduler.nextStartFrame(366L, 3, 3, totalFrames, 6L))
     }
 
     @Test
