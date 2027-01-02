@@ -19,6 +19,7 @@ test("health conserva los campos que espera la app y no expone secretos", async 
   assert.equal(response.status, 200);
   const data = await response.json();
   assert.equal(data.ok, true);
+  assert.equal(data.service, "creador-ia-360-gemini-proxy");
   assert.equal(data.configured, true);
   assert.equal(data.providers.gemini, true);
   assert.equal(data.providers.openai, false);
