@@ -23,7 +23,7 @@ internal object LocalVideoRenderer {
     private const val FPS = 15
     private const val MIME = "video/avc"
 
-    fun render(output: File, title: String, script: String, durationSeconds: Int, sceneImages: List<Bitmap> = emptyList(), onProgress: (Int) -> Unit = {}) {
+    fun render(output: File, title: String, script: String, durationSeconds: Int, sceneImages: List<Bitmap?> = emptyList(), onProgress: (Int) -> Unit = {}) {
         require(durationSeconds in listOf(15, 30, 60)) { "Duración no compatible." }
         require(script.isNotBlank()) { "Primero prepara un guion." }
         val outputParent = output.absoluteFile.parentFile

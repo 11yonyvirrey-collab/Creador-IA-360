@@ -74,13 +74,22 @@ internal fun VideoExportScreen(context: Context) {
                 val includeNarration = narrationEnabled
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
-                        val sceneBitmaps = imageUris.mapNotNull { imageUri ->
+                        // Keep one slot per selected URI so an unreadable image never shifts later scenes.
+                        val sceneBitmaps: List<android.graphics.Bitmap?> = imageUris.map { imageUri ->
                             runCatching {
                                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                                context.contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                                val sample = maxOf(1, maxOf(bounds.outWidth / 720, bounds.outHeight / 900))
-                                val options = BitmapFactory.Options().apply { inSampleSize = sample }
-                                context.contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it, null, options) }
+                                context.contentResolver.openInputStream(imageUri)?.use {
+                                    BitmapFactory.decodeStream(it, null, bounds)
+                                }
+                                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                                    null
+                                } else {
+                                    val sample = maxOf(1, maxOf(bounds.outWidth / 720, bounds.outHeight / 900))
+                                    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                                    context.contentResolver.openInputStream(imageUri)?.use {
+                                        BitmapFactory.decodeStream(it, null, options)
+                                    }
+                                }
                             }.getOrNull()
                         }
                         val temp = File(context.cacheDir, "creador360-render-${System.currentTimeMillis()}.mp4")
@@ -153,7 +162,7 @@ internal fun VideoExportScreen(context: Context) {
                                 hasNarration && selectedMusic != null -> "MP4 exportado con narración y música de fondo."
                                 hasNarration -> "MP4 exportado con narración en español."
                                 selectedMusic != null -> "MP4 exportado con música de fondo."
-                                else -> "MP4 exportado correctamente con ${sceneBitmaps.size} imagen(es) de escena."
+                                else -> "MP4 exportado correctamente con ${sceneBitmaps.count { it != null }} imagen(es) de escena."
                             }
                         } finally {
                             neuralSession?.close()
@@ -163,7 +172,7 @@ internal fun VideoExportScreen(context: Context) {
                             music.delete()
                             mixed.delete()
                             narrated.delete()
-                            sceneBitmaps.forEach { it.recycle() }
+                            sceneBitmaps.filterNotNull().forEach { bitmap -> if (!bitmap.isRecycled) bitmap.recycle() }
                         }
                     }
                 }
