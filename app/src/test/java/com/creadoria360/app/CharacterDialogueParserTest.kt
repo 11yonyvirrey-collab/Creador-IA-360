@@ -128,4 +128,51 @@ class CharacterDialogueParserTest {
         assertEquals("", CharacterDialogueAudio.narrationText(script))
     }
 
+
+    @Test
+    fun timelineKeepsNarrationAndCharactersInScreenplayOrder() {
+        val script = """
+            ESCENA 1 — INICIO
+            ACCIÓN: El grupo entra a la estación.
+            DIÁLOGO:
+            MARIO: ¡Llegamos!
+            ACCIÓN: La puerta se cierra detrás de ellos.
+            DIÁLOGOS:
+            MAMÁ: ¿Y ahora qué hacemos?
+            ESCENA 2 — FINAL
+            DESCRIPCIÓN: Se encienden las luces.
+            TIJUANADO: ¡Encontré la salida!
+        """.trimIndent()
+
+        assertEquals(
+            listOf(
+                CharacterDialogueParser.TimelineSegment(1, null, "El grupo entra a la estación."),
+                CharacterDialogueParser.TimelineSegment(1, "MARIO", "¡Llegamos!"),
+                CharacterDialogueParser.TimelineSegment(1, null, "La puerta se cierra detrás de ellos."),
+                CharacterDialogueParser.TimelineSegment(1, "MAMÁ", "¿Y ahora qué hacemos?"),
+                CharacterDialogueParser.TimelineSegment(2, null, "Se encienden las luces."),
+                CharacterDialogueParser.TimelineSegment(2, "TIJUANADO", "¡Encontré la salida!")
+            ),
+            CharacterDialogueParser.parseTimeline(script, includeNarration = true)
+        )
+    }
+
+    @Test
+    fun timelineCanExcludeNarrationButKeepCharacterDialogueOrder() {
+        val script = """
+            ESCENA 1 — INICIO
+            ACCIÓN: El grupo entra.
+            DIÁLOGO:
+            MARIO: Hola.
+            ACCIÓN: La puerta se cierra.
+            MAMÁ: Cuidado.
+        """.trimIndent()
+
+        assertEquals(
+            listOf(
+                CharacterDialogueParser.TimelineSegment(1, "MARIO", "Hola.")
+            ),
+            CharacterDialogueParser.parseTimeline(script, includeNarration = false)
+        )
+    }
 }
