@@ -59,7 +59,6 @@ internal object CharacterDialogueAudio {
         val sceneCount = StoryboardSceneParser.parse(script).size.coerceAtLeast(1)
         var sampleRate = 0
         var channels = 0
-        var lastSceneIndex = -1
         val silenceMs = 180
 
         segments.forEachIndexed { index, segment ->
@@ -79,41 +78,38 @@ internal object CharacterDialogueAudio {
                 if (sampleRate == 0) {
                     sampleRate = decoded.sampleRate
                     channels = decoded.channels
-                    if (segment.sceneIndex > 1) {
-                        val sceneStartFrame = sampleRate.toLong() * durationSeconds * (segment.sceneIndex - 1) / sceneCount
-                        var remaining = sceneStartFrame * channels * 2L
-                        val silence = ByteArray(64 * 1024)
-                        while (remaining > 0L) {
-                            val count = minOf(remaining, silence.size.toLong()).toInt()
-                            pcm.write(silence, 0, count)
-                            remaining -= count
-                        }
-                    }
-                } else {
-                    if (sampleRate != decoded.sampleRate || channels != decoded.channels) {
-                        decoded = adaptWav(decoded, sampleRate, channels)
-                    }
-                    if (lastSceneIndex != segment.sceneIndex) {
-                        val sceneStartFrame = sampleRate.toLong() * durationSeconds * (segment.sceneIndex - 1) / sceneCount
-                        val sceneStartBytes = sceneStartFrame * channels * 2L
-                        val gapBytes = (sceneStartBytes - pcm.size()).coerceAtLeast(0L)
-                        if (gapBytes > 0L) {
-                            var remaining = gapBytes
-                            val silence = ByteArray(64 * 1024)
-                            while (remaining > 0L) {
-                                val count = minOf(remaining, silence.size.toLong()).toInt()
-                                pcm.write(silence, 0, count)
-                                remaining -= count
-                            }
-                        } else {
-                            pcm.write(ByteArray(sampleRate * channels * 2 * silenceMs / 1000))
-                        }
-                    } else {
-                        pcm.write(ByteArray(sampleRate * channels * 2 * silenceMs / 1000))
-                    }
+                } else if (sampleRate != decoded.sampleRate || channels != decoded.channels) {
+                    decoded = adaptWav(decoded, sampleRate, channels)
                 }
-                lastSceneIndex = segment.sceneIndex
-                pcm.write(decoded.bytes)
+
+                val frameSize = channels * 2L
+                val totalFrames = sampleRate.toLong() * durationSeconds
+                val previousEndFrame = pcm.size().toLong() / frameSize
+                val silenceFrames = sampleRate.toLong() * silenceMs / 1000L
+                val scheduledStart = DialogueTimelineScheduler.nextStartFrame(
+                    previousEndFrame = if (pcm.size() == 0) null else previousEndFrame,
+                    sceneIndex = segment.sceneIndex.coerceIn(1, sceneCount),
+                    sceneCount = sceneCount,
+                    totalFrames = totalFrames,
+                    silenceFrames = silenceFrames
+                ).coerceAtMost(totalFrames)
+                val gapFrames = (scheduledStart - previousEndFrame).coerceAtLeast(0L)
+                var remainingSilenceBytes = Math.multiplyExact(gapFrames, frameSize)
+                val silence = ByteArray(64 * 1024)
+                while (remainingSilenceBytes > 0L) {
+                    val count = minOf(remainingSilenceBytes, silence.size.toLong()).toInt()
+                    pcm.write(silence, 0, count)
+                    remainingSilenceBytes -= count
+                }
+
+                val clipFrames = decoded.bytes.size.toLong() / frameSize
+                val framesToWrite = DialogueTimelineScheduler.framesWithinDuration(
+                    startFrame = scheduledStart,
+                    clipFrames = clipFrames,
+                    totalFrames = totalFrames
+                )
+                val bytesToWrite = Math.multiplyExact(framesToWrite, frameSize).toInt()
+                if (bytesToWrite > 0) pcm.write(decoded.bytes, 0, bytesToWrite)
                 require(pcm.size() <= 100_000_000) { "Las voces superan el límite de audio temporal." }
             } finally {
                 temp.delete()
