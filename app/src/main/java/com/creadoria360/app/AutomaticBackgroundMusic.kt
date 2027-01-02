@@ -5,7 +5,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.exp
-import kotlin.math.max
 import kotlin.math.sin
 
 /**
@@ -25,7 +24,7 @@ internal object AutomaticBackgroundMusic {
     fun detectMood(description: String): Mood {
         val text = description.lowercase()
         return when {
-            listOf("misterio", "miedo", "terror", "suspenso", "secreto", "peligro", "desaparece").any(text::contains) -> Mood.SUSPENSE
+            listOf("misterio", "miedo", "terror", "suspenso", "secreto", "peligro", "desaparece").any { keyword -> text.contains(keyword) } -> Mood.SUSPENSE
             listOf("acción", "accion", "batalla", "héroe", "heroe", "aventura", "épico", "epico", "victoria").any(text::contains) -> Mood.EPIC
             listOf("comedia", "divert", "fiesta", "alegr", "feliz", "humor", "baile").any(text::contains) -> Mood.HAPPY
             else -> Mood.CALM
