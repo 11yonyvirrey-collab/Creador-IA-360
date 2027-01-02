@@ -154,14 +154,14 @@ internal fun VideoExportScreen(context: Context) {
                                 finalVideo.inputStream().use { it.copyTo(output) }
                             } ?: error("No se pudo abrir el archivo de destino.")
                             when {
-                                hasNarration && selectedMusic != null && dialogueLines.isNotEmpty() -> "MP4 exportado con narración, diálogos de personajes y música de fondo."
-                                !hasNarration && selectedMusic != null && dialogueLines.isNotEmpty() -> "MP4 exportado con diálogos de personajes y música de fondo."
+                                automaticMood != null && hasNarration && dialogueLines.isNotEmpty() -> "MP4 exportado con música automática ${automaticMood.name.lowercase()}, narración y diálogos."
+                                automaticMood != null && dialogueLines.isNotEmpty() -> "MP4 exportado con música automática ${automaticMood.name.lowercase()} y diálogos."
+                                automaticMood != null && hasNarration -> "MP4 exportado con música automática ${automaticMood.name.lowercase()} y narración."
+                                automaticMood != null -> "MP4 exportado con música automática ${automaticMood.name.lowercase()}."
                                 hasNarration && dialogueLines.isNotEmpty() -> "MP4 exportado con narración y diálogos de personajes."
-                                !hasNarration && dialogueLines.isNotEmpty() -> "MP4 exportado con diálogos de personajes."
-                                hasNarration && selectedMusic != null -> "MP4 exportado con narración y música de fondo."
-                                hasNarration -> "MP4 exportado con narración en español."
-                                selectedMusic != null -> "MP4 exportado con música de fondo."
-                                else -> "MP4 exportado correctamente con ${sceneBitmaps.count { it != null }} imagen(es) de escena."
+                                dialogueLines.isNotEmpty() -> "MP4 exportado con diálogos de personajes y música elegida."
+                                hasNarration -> "MP4 exportado con narración y música elegida."
+                                else -> "MP4 exportado con música elegida y ${sceneBitmaps.count { it != null }} imagen(es) de escena."
                             }
                         } finally {
                             neuralSession?.close()
@@ -219,28 +219,31 @@ internal fun VideoExportScreen(context: Context) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Música de fondo")
-                Text("Selecciona música WAV PCM, MP3, M4A o AAC compatible con Android. La música se decodifica, se repite para cubrir la duración del video y se mezcla con la narración cuando está activada. El archivo original no se modifica.")
+                Text("La música instrumental se genera automáticamente según el ambiente del guion (tranquilo, alegre, suspenso o épico) y se mezcla a volumen bajo para no tapar los diálogos. Si eliges una pista propia, esta reemplaza la música automática. Todo se procesa en el dispositivo.")
                 OutlinedButton(
                     onClick = { musicPicker.launch(arrayOf("audio/wav", "audio/x-wav", "audio/*")) },
                     enabled = !working,
                     modifier = Modifier.fillMaxWidth()
-                ) { Text(if (musicUri == null) "🎵 Elegir música" else "Cambiar música") }
+                ) { Text(if (musicUri == null) "🎵 Elegir otra música (opcional)" else "Cambiar música") }
+                if (musicUri == null) {
+                    Text("🎼 Música automática activada. Se adapta al tema del video.")
+                } else {
+                    Text("Se usará tu pista seleccionada en lugar de la música automática.")
+                }
+                Text("Volumen de música: ${(musicVolume * 100).toInt()}%")
+                Slider(
+                    value = musicVolume,
+                    onValueChange = { musicVolume = it },
+                    valueRange = 0f..1f,
+                    enabled = !working
+                )
                 if (musicUri != null) {
-                    Text("Hay una pista de música seleccionada.")
-                    Text("Volumen de música: ${(musicVolume * 100).toInt()}%")
-                    Slider(
-                        value = musicVolume,
-                        onValueChange = { musicVolume = it },
-                        valueRange = 0f..1f,
-                        enabled = !working
-                    )
                     OutlinedButton(
-                        onClick = { musicUri = null; status = "Se quitó la música. El archivo original no se borró." },
+                        onClick = { musicUri = null; status = "Se activó nuevamente la música automática." },
                         enabled = !working,
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Quitar música") }
-                }
-            }
+                    ) { Text("Volver a música automática") }
+                }            }
         }
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
