@@ -119,7 +119,7 @@ export default {
       const openaiConfigured = Boolean(env.OPENAI_API_KEY && env.APP_ACCESS_TOKEN);
       return reply({
         ok: true,
-        service: "creador-ia-360-ai-proxy",
+        service: "creador-ia-360-gemini-proxy",
         configured: geminiConfigured,
         providers: { gemini: geminiConfigured, openai: openaiConfigured }
       });
